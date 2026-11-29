@@ -250,6 +250,7 @@ const GLYPHS = {
   mail: { ios: 'envelope', android: 'mail' },
   clock: { ios: 'clock', android: 'schedule' },
   reply: { ios: 'arrowshape.turn.up.left', android: 'reply' },
+  chat: { ios: 'bubble.left.and.bubble.right', android: 'forum' },
   edit: { ios: 'pencil', android: 'edit' },
   trash: { ios: 'trash', android: 'delete' },
   copy: { ios: 'doc.on.doc', android: 'content_copy' },

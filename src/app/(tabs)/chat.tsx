@@ -18,9 +18,11 @@ import { Photo } from '@/components/photo';
 import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { StickerArt, StickerPicker } from '@/components/sticker';
+import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { TypingCritter } from '@/components/typing-critter';
 import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
+import { levelInfo } from '@/content/games';
 import { parseSticker } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
 import { whileAway } from '@/lib/lock';
@@ -47,7 +49,7 @@ const changeable = (m: Message) => !m.unsent_at && (waiting(m) || now() - new Da
 const snippet = (m: Message | undefined) => {
   if (!m) return 'A message';
   if (m.unsent_at) return 'Unsent message';
-  if (m.body) return m.body;
+  if (m.body) return isTalkLevel(m.talk_card) ? `${levelInfo(m.talk_card).emoji} ${m.body}` : m.body;
   const sticker = parseSticker(m.sticker);
   if (sticker) return `${sticker.emoji} Sticker: ${sticker.text}`;
   return m.audio_path ? `🎤 Voice note${m.audio_ms ? ` · ${durationLabel(m.audio_ms)}` : ''}` : '📷 Photo';
@@ -1072,12 +1074,14 @@ export default function Chat() {
               const { m, album } = row;
               const members = album ?? [m];
               const caption = album ? album[0].body : m.body;
-              const link = !m.unsent_at && !album ? firstLink(caption) : null;
               const mine = m.sender_id === userId;
               const unsent = !!m.unsent_at;
               const isSticker = !!m.sticker && !unsent;
-              const look = unsent || isSticker ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
-              const onAccent = mine && !unsent && !isSticker;
+              // A talk deck card draws its own card instead of a bubble.
+              const talk = !unsent && isTalkLevel(m.talk_card) ? m.talk_card : null;
+              const link = !m.unsent_at && !album && !talk ? firstLink(caption) : null;
+              const look = unsent || isSticker || talk ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
+              const onAccent = mine && !unsent && !isSticker && !talk;
               const textColor = look ? bubbleInk(look, dark).text : onAccent ? c.onAccent : c.ink;
               const fineColor = look ? bubbleInk(look, dark).fine : onAccent ? c.onAccent : c.muted;
               const quoted = m.reply_to ? (byId.get(m.reply_to) ?? farQuotes.get(m.reply_to)) : undefined;
@@ -1173,7 +1177,11 @@ export default function Chat() {
                     </View>
                   )}
                   {m.audio_path ? <VoiceNote voice={voice} id={m.id} path={m.audio_path} ms={m.audio_ms} ink={textColor} fine={fineColor} /> : null}
-                  {caption ? <LinkedText text={caption} color={textColor} style={{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }} /> : null}
+                  {talk ? (
+                    <TalkCardBubble level={talk} text={m.body ?? ''} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
+                  ) : caption ? (
+                    <LinkedText text={caption} color={textColor} style={{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }} />
+                  ) : null}
                   {link ? <LinkPreview url={link} ink={textColor} fine={fineColor} /> : null}
                 </>
               );
@@ -1211,7 +1219,7 @@ export default function Chat() {
                               : `${snippet(m)}. Double tap to ${m.hearted ? 'remove the heart' : 'send a heart'}. Hold for more.`
                           }
                           style={
-                            look || isSticker
+                            look || isSticker || talk
                               ? undefined
                               : {
                                   backgroundColor: unsent ? 'transparent' : mine ? c.accent : c.surface,
@@ -1449,7 +1457,7 @@ export default function Chat() {
                   }}
                 />
               ) : null}
-              {menuEditable && menu.body ? <MenuRow icon="edit" label="Change message" onPress={() => startEdit(menu)} /> : null}
+              {menuEditable && menu.body && !menu.talk_card ? <MenuRow icon="edit" label="Change message" onPress={() => startEdit(menu)} /> : null}
               {menuEditable ? <MenuRow icon="trash" label={waiting(menu) ? 'Cancel sending' : 'Unsend'} danger onPress={() => unsend(menu)} /> : null}
             </View>
             {menuMine && !menuEditable ? <T variant="fine">You can change or unsend a message for 15 minutes after sending it.</T> : null}
