@@ -8,6 +8,7 @@ import { IdeaTags, planIdea } from '@/components/date-ideas';
 import { Button, Empty, ErrorText, Glyph, IconButton, Row, T } from '@/components/ui';
 import { categoryInfo } from '@/content/ideas';
 import { dayLabel, shortDate, timeLabel, toISODate, today } from '@/lib/dates';
+import { go } from '@/lib/go';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';
@@ -101,7 +102,7 @@ export default function Matches() {
           </Row>
         ) : m.events ? (
           <>
-            <Pressable onPress={() => router.push({ pathname: '/calendar', params: { day: m.events!.day } })} accessibilityRole="link">
+            <Pressable onPress={() => go({ pathname: '/calendar', params: { day: m.events!.day } })} accessibilityRole="link">
               <T variant="small" accent style={{ fontWeight: '700' }}>
                 📅 {dayLabel(m.events.day)} · {timeLabel(m.events.time)}
               </T>
@@ -158,7 +159,7 @@ export default function Matches() {
             <Empty>
               No matches yet. Swipe right on the ideas you like. When {partner.name} likes the same one, it shows up here.
             </Empty>
-            <Button title="Go to date ideas" variant="outline" onPress={() => router.replace({ pathname: '/together', params: { tab: 'ideas' } })} />
+            <Button title="Go to date ideas" variant="outline" onPress={() => go({ pathname: '/together', params: { tab: 'ideas' } })} />
           </View>
         ) : null}
         {section('Ready to plan', toPlan)}

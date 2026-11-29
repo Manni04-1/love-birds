@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Animated, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { Avatar, Button, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
 import { likeDailyPhoto, saveDailyPhoto, useDailyPhotos, type DailyPhoto } from '@/lib/daily';
 import { dayLabel, today } from '@/lib/dates';
+import { go } from '@/lib/go';
 import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { useCouple } from '@/lib/session';
 import { friendlyError } from '@/lib/supabase';
@@ -319,7 +320,7 @@ export default function PhotoOfTheDay() {
                   title={`Reply to ${partner.name} in chat`}
                   variant="outline"
                   icon={<Glyph name="reply" color={c.ink} size={18} />}
-                  onPress={() => router.navigate({ pathname: '/chat', params: { photo: t.partner!.photo_path!, day: t.day } })}
+                  onPress={() => go({ pathname: '/chat', params: { photo: t.partner!.photo_path!, day: t.day } })}
                 />
               ) : null}
               <ErrorText>{error}</ErrorText>

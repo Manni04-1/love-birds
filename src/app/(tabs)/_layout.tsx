@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { useAppLock } from '@/components/app-lock';
 import { FloatingHearts } from '@/components/floating-hearts';
+import { Oops } from '@/components/oops';
 import { addDays, today } from '@/lib/dates';
 import { useClearNotifications, useNotificationSetup, useNotificationTaps, useReminders } from '@/lib/notifications';
 import { RoomProvider, useRoom } from '@/lib/room';
@@ -13,6 +14,9 @@ import { useMilestones } from '@/lib/story';
 import { useColors } from '@/lib/theme';
 import { useUnreadCount } from '@/lib/unread';
 import { useWidgetSync } from '@/widgets/sync';
+
+/** If a tab breaks, say so in place of the tabs and offer to try again, instead of the app closing. */
+export const ErrorBoundary = Oops;
 
 /** Hearts (or a reaction) your partner sends float up whichever tab you're on. */
 function Hearts({ children }: { children: ReactNode }) {

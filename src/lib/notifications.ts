@@ -3,12 +3,12 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { chimeChannel, chimeFor, chimeInfo, isChimeChannel, type ChimeKey } from './chimes';
 import { addDays, parseISODate, timeLabel, toISODate, today } from './dates';
+import { go } from './go';
 import { whileAway } from './lock';
 import { iconFor } from './plan-icons';
 import { loadPlans, occurrencesBetween, shortDay } from './plans';
@@ -193,7 +193,7 @@ function useNotificationTapsNative() {
     if (!last || last.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
     const url = last.notification.request.content.data?.url;
     Notifications.clearLastNotificationResponse();
-    if (typeof url === 'string' && url.startsWith('/')) router.push(url);
+    if (typeof url === 'string' && url.startsWith('/')) go(url);
   }, [last]);
 }
 

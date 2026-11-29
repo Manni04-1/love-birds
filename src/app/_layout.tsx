@@ -19,6 +19,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AppLock } from '@/components/app-lock';
 import { Intro } from '@/components/intro';
+import { Oops } from '@/components/oops';
 import { installProblemReports, sendProblemReports } from '@/lib/crash-reports';
 import { SessionProvider, useSession } from '@/lib/session';
 import { FontNameProvider, isFontName, isThemeName, setCustomFonts, ThemeNameProvider, useColors } from '@/lib/theme';
@@ -26,6 +27,9 @@ import { useAppUpdates } from '@/lib/updates';
 
 SplashScreen.preventAutoHideAsync();
 installProblemReports();
+
+/** If a screen breaks, say so and offer to try again, instead of the app closing. */
+export const ErrorBoundary = Oops;
 
 function Routes() {
   const { ready, session, partner, couple } = useSession();
