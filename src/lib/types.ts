@@ -89,6 +89,8 @@ export type Message = {
   pinned_by?: string | null;
   /** Sent with hearts, confetti, kisses or stars filling the screen. */
   effect?: string | null;
+  /** A talk deck card sent into the chat: its deck (light, deep, flirty or erotic). The question is the body. */
+  talk_card?: string | null;
 };
 
 /** One person's reaction to a message. A null emoji means it was taken back. */
