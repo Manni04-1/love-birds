@@ -12,6 +12,7 @@ import { addDays, parseISODate, timeLabel, toISODate, today } from './dates';
 import { whileAway } from './lock';
 import { iconFor } from './plan-icons';
 import { loadPlans, occurrencesBetween, shortDay } from './plans';
+import { loadQuestions, questionFor } from './questions';
 import { supabase } from './supabase';
 import type { SpecialDay } from './special-days';
 import type { Plan } from './types';
@@ -316,6 +317,7 @@ export function useReminders(coupleId: string | undefined, specials: SpecialDay[
     };
     const evening = () => {
       queue = queue.then(() => scheduleEvening(coupleId)).catch(() => {});
+      queue = queue.then(() => scheduleQuestion()).catch(() => {});
     };
     sync();
     evening();
@@ -398,4 +400,76 @@ export async function refreshEveningReminder(coupleId: string) {
 export async function setEveningReminder(coupleId: string, on: boolean) {
   await AsyncStorage.setItem(EVENING_SETTING, on ? 'on' : 'off').catch(() => {});
   await refreshEveningReminder(coupleId);
+}
+
+// ---------------------------------------------------------------------------
+// The daily question: a reminder at the hour you pick, with the day's question
+// in it. Scheduled a week ahead, and skipped for today once you've answered.
+// ---------------------------------------------------------------------------
+
+const QUESTION = 'question-';
+const QUESTION_SETTING = 'question-reminder';
+
+/** When the daily question reminder comes: an hour of the day, or off. */
+export type QuestionReminder = 'off' | '8' | '12' | '18';
+export const QUESTION_TIMES: { value: QuestionReminder; label: string }[] = [
+  { value: '8', label: '8 AM' },
+  { value: '12', label: '12 PM' },
+  { value: '18', label: '6 PM' },
+  { value: 'off', label: 'Off' },
+];
+
+export async function questionReminder(): Promise<QuestionReminder> {
+  try {
+    const v = await AsyncStorage.getItem(QUESTION_SETTING);
+    return QUESTION_TIMES.some((t) => t.value === v) ? (v as QuestionReminder) : '12';
+  } catch {
+    return '12';
+  }
+}
+
+async function scheduleQuestion() {
+  if (Platform.OS === 'web') return;
+  const perm = await Notifications.getPermissionsAsync();
+  if (perm.status !== 'granted') return;
+  await ensureChannel();
+  await cancelScheduled((id) => id.startsWith(QUESTION));
+  const when = await questionReminder();
+  if (when === 'off') return;
+
+  const { data: session } = await supabase.auth.getSession();
+  const me = session.session?.user.id;
+  if (!me) return;
+  const t = today();
+  const [questions, { data }] = await Promise.all([loadQuestions(), supabase.rpc('get_answers', { p_from: toISODate(t), p_to: toISODate(t) })]);
+  const answered = ((data ?? []) as { user_id: string }[]).some((a) => a.user_id === me);
+  const soon = Date.now() + 60_000;
+  for (let i = 0; i < 7; i++) {
+    if (i === 0 && answered) continue;
+    const at = addDays(t, i);
+    at.setHours(Number(when), 0, 0, 0);
+    if (at.getTime() < soon) continue;
+    const q = questionFor(questions, at);
+    const { channelId, file } = sound();
+    await Notifications.scheduleNotificationAsync({
+      identifier: `${QUESTION}${toISODate(at)}`,
+      content: {
+        title: "💬 Today's question",
+        body: q ? q.text : "Today's question is waiting for you both.",
+        sound: file,
+        data: { url: '/question' },
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId },
+    });
+  }
+}
+
+/** Reschedules the daily question reminder, for example after you answer or pick a new time. */
+export async function refreshQuestionReminder() {
+  await scheduleQuestion().catch(() => {});
+}
+
+export async function setQuestionReminder(when: QuestionReminder) {
+  await AsyncStorage.setItem(QUESTION_SETTING, when).catch(() => {});
+  await refreshQuestionReminder();
 }

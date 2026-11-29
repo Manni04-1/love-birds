@@ -16,6 +16,7 @@ import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { StickerArt, StickerPicker } from '@/components/sticker';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
+import { TypingCritter } from '@/components/typing-critter';
 import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
 import { parseSticker } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
@@ -735,6 +736,8 @@ export default function Chat() {
           // The list is upside down, so its end is the top of the chat: earlier messages load as you get near it.
           onEndReached={loadEarlier}
           onEndReachedThreshold={0.5}
+          // Room at the bottom for their animal while they type, so it doesn't sit on their last message.
+          ListHeaderComponent={room.partnerTyping ? <View style={{ height: 44 }} /> : undefined}
           ListFooterComponent={
             hasEarlier && messages.length ? (
               <View style={{ alignItems: 'center', paddingVertical: space.md }}>
@@ -944,11 +947,7 @@ export default function Chat() {
             );
           }}
         />
-        {room.partnerTyping && (
-          <T variant="small" muted style={{ paddingHorizontal: space.lg, paddingBottom: 4 }}>
-            {partner.name} is typing…
-          </T>
-        )}
+        <TypingCritter typing={room.partnerTyping} animal={partner.animal} name={partner.name} />
         {error ? (
           <T variant="small" color={c.danger} style={{ paddingHorizontal: space.lg }}>
             {error}

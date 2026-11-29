@@ -17,7 +17,17 @@ import { today } from '@/lib/dates';
 import { sharedHeat } from '@/lib/games';
 import { chimeFor, chimeInfo, type ChimeKey } from '@/lib/chimes';
 import { biometricsAvailable, lockSupported, setBiometrics, setLockAfter, type LockAfter } from '@/lib/lock';
-import { changeChime, enableNotifications, eveningReminderOn, setEveningReminder, type NotificationStatus } from '@/lib/notifications';
+import {
+  changeChime,
+  enableNotifications,
+  eveningReminderOn,
+  QUESTION_TIMES,
+  questionReminder,
+  setEveningReminder,
+  setQuestionReminder,
+  type NotificationStatus,
+  type QuestionReminder,
+} from '@/lib/notifications';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import type { BubbleStyle } from '@/lib/types';
@@ -161,6 +171,7 @@ export default function Settings() {
   const [notif, setNotif] = useState<NotificationStatus | null>(null);
   const [notifNote, setNotifNote] = useState('');
   const [evening, setEvening] = useState(true);
+  const [questionAt, setQuestionAt] = useState<QuestionReminder>('12');
   const [choosingChime, setChoosingChime] = useState(false);
   const [themeError, setThemeError] = useState('');
   const { settings: lock, reload: reloadLock } = useAppLock();
@@ -190,6 +201,7 @@ export default function Settings() {
 
   useEffect(() => {
     eveningReminderOn().then(setEvening);
+    questionReminder().then(setQuestionAt);
     biometricsAvailable().then(setCanBio);
   }, []);
 
@@ -509,6 +521,35 @@ export default function Settings() {
               accessibilityLabel="Evening reminder"
             />
           </Row>
+          <View style={{ gap: space.sm }}>
+            <View>
+              <T variant="strong">Daily question reminder</T>
+              <T variant="small" muted>
+                A nudge with the day&apos;s question in it. Skipped once you&apos;ve answered.
+              </T>
+            </View>
+            <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+              {QUESTION_TIMES.map((o) => {
+                const on = questionAt === o.value;
+                return (
+                  <Pressable
+                    key={o.value}
+                    onPress={() => {
+                      setQuestionAt(o.value);
+                      setQuestionReminder(o.value);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Daily question reminder: ${o.label}`}
+                    accessibilityState={{ selected: on }}
+                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1.5, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : 'transparent' }}>
+                    <T variant="small" color={on ? c.accent : c.ink} style={{ fontWeight: '700' }}>
+                      {o.label}
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </Row>
+          </View>
           <Row style={{ justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               <T variant="strong">Private notifications</T>
