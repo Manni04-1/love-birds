@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   RecordingPresets,
   setAudioModeAsync,
@@ -189,12 +190,43 @@ export function VoiceRecorder({ onSend, onClose }: { onSend: (uri: string, ms: n
 
 /* Listening --------------------------------------------------------------- */
 
+/** Voice note speeds, in the order a tap on the speed button goes through them. */
+const SPEEDS = [1, 1.5, 2] as const;
+export type Speed = (typeof SPEEDS)[number];
+const SPEED_KEY = 'voice-speed';
+
 /** One player for the whole chat, so starting a voice note stops the one before. */
 export function useVoicePlayback() {
   const player = useAudioPlayer(null, { updateInterval: 200 });
   const [current, setCurrent] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // The speed you last picked, kept on the phone for every voice note after.
+  const [speed, setSpeed] = useState<Speed>(1);
+  useEffect(() => {
+    AsyncStorage.getItem(SPEED_KEY)
+      .then((v) => {
+        const n = Number(v);
+        if (SPEEDS.some((s) => s === n)) setSpeed(n as Speed);
+      })
+      .catch(() => {});
+  }, []);
+
+  const applySpeed = (rate: Speed) => {
+    try {
+      // Faster, but in the same voice: the pitch stays where it was.
+      player.setPlaybackRate(rate, 'high');
+    } catch {
+      // Nothing loaded yet: it's set again when a note starts.
+    }
+  };
+
+  function nextSpeed() {
+    const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    setSpeed(next);
+    applySpeed(next);
+    AsyncStorage.setItem(SPEED_KEY, String(next)).catch(() => {});
+  }
 
   async function toggle(id: string, path: string) {
     setFailed(null);
@@ -211,6 +243,7 @@ export function useVoicePlayback() {
     if (!url) return setFailed(id);
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, interruptionMode: 'doNotMix' }).catch(() => {});
     player.replace({ uri: url });
+    applySpeed(speed);
     player.play();
     setCurrent(id);
   }
@@ -228,7 +261,7 @@ export function useVoicePlayback() {
     }
   }, [player]);
 
-  return { player, current, loading, failed, toggle, seek, pause };
+  return { player, current, loading, failed, toggle, seek, pause, speed, nextSpeed };
 }
 
 export type VoicePlayback = ReturnType<typeof useVoicePlayback>;
@@ -249,6 +282,8 @@ function NoteBody({
   fine,
   onToggle,
   onSeek,
+  speed,
+  onSpeed,
 }: {
   id: string;
   time: string;
@@ -260,6 +295,9 @@ function NoteBody({
   fine: string;
   onToggle: () => void;
   onSeek?: (fraction: number) => void;
+  /** Shown on the note that's playing: tap to go 1x, 1.5x, 2x. */
+  speed?: Speed;
+  onSpeed?: () => void;
 }) {
   const bars = waveform(id, BARS);
   return (
@@ -281,9 +319,23 @@ function NoteBody({
             ))}
           </View>
         </Pressable>
-        <T variant="fine" color={fine} style={{ fontVariant: ['tabular-nums'] }}>
-          {failed ? 'Couldn\'t load it. Tap play to try again' : time}
-        </T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: speed ? WAVE : undefined, minHeight: 20 }}>
+          <T variant="fine" color={fine} style={{ fontVariant: ['tabular-nums'] }}>
+            {failed ? 'Couldn\'t load it. Tap play to try again' : time}
+          </T>
+          {speed && onSpeed ? (
+            <Pressable
+              onPress={onSpeed}
+              accessibilityRole="button"
+              accessibilityLabel={`Speed ${speed} times. Tap to change`}
+              hitSlop={8}
+              style={({ pressed }) => ({ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 10, backgroundColor: 'rgba(127, 127, 127, 0.22)', opacity: pressed ? 0.7 : 1 })}>
+              <T variant="fine" color={ink} style={{ fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                {speed}x
+              </T>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
     </View>
   );
@@ -307,6 +359,8 @@ function LiveNote({ voice, id, ms, ink, fine, onToggle }: { voice: VoicePlayback
       fine={fine}
       onToggle={onToggle}
       onSeek={(f) => voice.seek(id, f)}
+      speed={voice.speed}
+      onSpeed={voice.nextSpeed}
     />
   );
 }

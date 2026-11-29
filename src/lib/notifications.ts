@@ -473,3 +473,38 @@ export async function setQuestionReminder(when: QuestionReminder) {
   await AsyncStorage.setItem(QUESTION_SETTING, when).catch(() => {});
   await refreshQuestionReminder();
 }
+
+/* Reminders about a message ------------------------------------------------ */
+
+const MESSAGE_REMINDER = 'message-reminder-';
+
+/**
+ * Reminds you about a message at a time you pick, on this phone only. Tapping the reminder opens the
+ * chat at that message. Returns a note to show when it couldn't be set.
+ */
+export async function remindAboutMessage(id: string, at: Date, title: string, body: string): Promise<string | null> {
+  if (Platform.OS === 'web') return 'Reminders work in the app on your phone.';
+  let perm = await Notifications.getPermissionsAsync();
+  if (perm.status !== 'granted' && perm.canAskAgain) perm = await whileAway(() => Notifications.requestPermissionsAsync());
+  if (perm.status !== 'granted') return 'Turn on notifications for Love Birds in your phone\'s settings to get reminders.';
+  await ensureChannel();
+  const { channelId, file } = sound();
+  await Notifications.scheduleNotificationAsync({
+    identifier: `${MESSAGE_REMINDER}${id}`,
+    content: { title, body, sound: file, data: { url: `/chat?msg=${id}` } },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId },
+  });
+  return null;
+}
+
+export async function cancelMessageReminder(id: string) {
+  if (Platform.OS === 'web') return;
+  await Notifications.cancelScheduledNotificationAsync(`${MESSAGE_REMINDER}${id}`).catch(() => {});
+}
+
+/** The messages you've set a reminder for that hasn't come yet. */
+export async function messageReminders(): Promise<Set<string>> {
+  if (Platform.OS === 'web') return new Set();
+  const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+  return new Set(all.flatMap((n) => (n.identifier.startsWith(MESSAGE_REMINDER) ? [n.identifier.slice(MESSAGE_REMINDER.length)] : [])));
+}
