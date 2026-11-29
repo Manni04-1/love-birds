@@ -77,6 +77,8 @@ export function LoveBubble({ look, mine, children, style }: Props) {
 
   function onLayout(e: LayoutChangeEvent) {
     const { width, height } = e.nativeEvent.layout;
+    // A hidden screen can measure as nothing. Keep the last real size, since a frame can't be drawn around nothing.
+    if (width <= gutter * 2 || height <= gutter * 2) return;
     if (!size || Math.abs(size.w - width) > 0.5 || Math.abs(size.h - height) > 0.5) setSize({ w: width, h: height });
   }
 

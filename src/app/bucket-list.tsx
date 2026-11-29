@@ -8,6 +8,7 @@ import { BackHeader } from '@/components/game-ui';
 import { Button, Card, ErrorText, Field, Glyph, Row, Sheet, T } from '@/components/ui';
 import { BUCKET_IDEAS } from '@/content/bucket';
 import { shortDate, toISODate, today } from '@/lib/dates';
+import { go } from '@/lib/go';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { loadBucket } from '@/lib/together';
@@ -335,7 +336,7 @@ export default function BucketList() {
                     variant="outline"
                     onPress={() => {
                       close();
-                      router.push('/memories');
+                      go('/memories');
                     }}
                   />
                 )}
