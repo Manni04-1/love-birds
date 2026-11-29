@@ -193,11 +193,15 @@ export function Button({
 export function IconButton({
   label,
   onPress,
+  onLongPress,
+  hint,
   children,
   accent,
 }: {
   label: string;
   onPress: PressableProps['onPress'];
+  onLongPress?: PressableProps['onLongPress'];
+  hint?: string;
   children: ReactNode;
   accent?: boolean;
 }) {
@@ -205,8 +209,11 @@ export function IconButton({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={onLongPress ? 400 : undefined}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={hint}
       hitSlop={6}
       style={({ pressed }) => [
         styles.iconButton,
@@ -259,6 +266,7 @@ const GLYPHS = {
   pin: { ios: 'pin.fill', android: 'push_pin' },
   rotate: { ios: 'rotate.right', android: 'rotate_right' },
   crop: { ios: 'crop', android: 'crop' },
+  down: { ios: 'chevron.down', android: 'keyboard_arrow_down' },
 } as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
 
 export type GlyphName = keyof typeof GLYPHS;

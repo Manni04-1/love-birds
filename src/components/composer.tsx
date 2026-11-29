@@ -1,4 +1,5 @@
-import { useImperativeHandle, useRef, useState, type ComponentRef, type Ref } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type Ref } from 'react';
 import { TextInput } from 'react-native';
 
 import { Glyph, IconButton, Row } from '@/components/ui';
@@ -12,10 +13,12 @@ export type ComposerHandle = {
 
 /**
  * The message box at the bottom of the chat. It keeps what you type to itself, so typing redraws only
- * this row and not every message above it.
+ * this row and not every message above it. A message you haven't sent yet is kept on the phone under
+ * `draftKey`, so it's still there after you leave the chat or the app closes.
  */
 export function Composer({
   ref,
+  draftKey,
   editing,
   hasPhotos,
   onSend,
@@ -24,8 +27,10 @@ export function Composer({
   onPhoto,
   onVoice,
   onTyping,
+  onEffects,
 }: {
   ref: Ref<ComposerHandle>;
+  draftKey?: string;
   editing: boolean;
   /** Photos are waiting to be sent, so the send button shows even with nothing typed. */
   hasPhotos: boolean;
@@ -35,11 +40,43 @@ export function Composer({
   onPhoto: () => void;
   onVoice: () => void;
   onTyping: () => void;
+  /** Holding Send picks an effect to send the message with. */
+  onEffects: () => void;
 }) {
   const c = useColors();
   const [text, setText] = useState('');
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const textNow = useRef('');
+  // Nothing is saved until the last draft has been read, so an empty box can't wipe it first.
+  const draftRead = useRef(false);
+
+  // Brings back what you were writing last time, unless you've already started something new.
+  useEffect(() => {
+    if (!draftKey) return;
+    let alive = true;
+    AsyncStorage.getItem(draftKey)
+      .then((saved) => {
+        if (!alive || !saved || textNow.current) return;
+        textNow.current = saved;
+        setText(saved);
+      })
+      .catch(() => {})
+      .finally(() => {
+        draftRead.current = true;
+      });
+    return () => {
+      alive = false;
+    };
+  }, [draftKey]);
+
+  // Saves what you're writing a moment after you stop typing. A message you're changing isn't a draft.
+  useEffect(() => {
+    if (!draftKey || editing || !draftRead.current) return;
+    const timer = setTimeout(() => {
+      (text.trim() ? AsyncStorage.setItem(draftKey, text) : AsyncStorage.removeItem(draftKey)).catch(() => {});
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [draftKey, editing, text]);
 
   useImperativeHandle(ref, () => ({
     getText: () => textNow.current,
@@ -111,7 +148,12 @@ export function Composer({
           <Glyph name="mic" color={c.onAccent} />
         </IconButton>
       ) : (
-        <IconButton label={editing ? 'Save change' : 'Send'} accent onPress={onSend}>
+        <IconButton
+          label={editing ? 'Save change' : 'Send'}
+          accent
+          onPress={onSend}
+          onLongPress={typed && !editing && !hasPhotos ? onEffects : undefined}
+          hint={typed && !editing && !hasPhotos ? 'Hold to send it with hearts, confetti, kisses or stars' : undefined}>
           <Glyph name={editing ? 'check' : 'send'} color={c.onAccent} />
         </IconButton>
       )}

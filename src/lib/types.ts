@@ -87,6 +87,8 @@ export type Message = {
   /** When the message was pinned to the top of the chat, and by whom. */
   pinned_at?: string | null;
   pinned_by?: string | null;
+  /** Sent with hearts, confetti, kisses or stars filling the screen. */
+  effect?: string | null;
 };
 
 /** One person's reaction to a message. A null emoji means it was taken back. */

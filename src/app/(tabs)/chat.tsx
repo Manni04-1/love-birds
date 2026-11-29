@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
@@ -9,7 +10,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeBackdrop } from '@/components/backdrop';
 import { useReducedMotion } from '@/components/hero';
 import { Composer, type ComposerHandle } from '@/components/composer';
+import { firstLink, LinkedText, LinkPreview } from '@/components/links';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
+import { EFFECTS, effectEmoji, isEffect, MessageEffect, type Effect } from '@/components/message-effect';
 import { PartnerCard } from '@/components/partner-card';
 import { Photo } from '@/components/photo';
 import { PhotoEditor } from '@/components/photo-editor';
@@ -21,7 +24,7 @@ import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
 import { parseSticker } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
 import { whileAway } from '@/lib/lock';
-import { setChatOpen } from '@/lib/notifications';
+import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
 import { MAX_PHOTOS, pickPhotos, uploadPhoto, type DraftPhoto } from '@/lib/photos';
 import { REACTIONS, useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
@@ -59,6 +62,49 @@ type PhotoQuote = { path: string; day: string };
 function sortMessages(list: Message[]) {
   return [...list].sort((a, b) => sentAt(b).localeCompare(sentAt(a)));
 }
+
+/** Photos sent one after another within this long show together as one album. */
+const ALBUM_GAP = 2 * 60 * 1000;
+
+/** A photo that can sit in an album: not a reply, not unsent and not waiting to be sent. */
+const albumable = (m: Message) => !!m.image_path && !m.unsent_at && !m.reply_to && !m.quote_photo && !m.sticker && !m.audio_path && !waiting(m);
+
+/** One row of the chat: a message, or an album of photos (oldest first) shown at its newest photo `m`. */
+type ChatRow = { key: string; m: Message; album: Message[] | null };
+
+/**
+ * Turns the messages (newest first) into rows, putting photos from one person that went within two
+ * minutes of each other into one album. Only the first photo of an album can carry a caption.
+ */
+function toRows(list: Message[]): ChatRow[] {
+  const rows: ChatRow[] = [];
+  let run: Message[] = [];
+  const flush = () => {
+    if (run.length === 1) rows.push({ key: run[0].id, m: run[0], album: null });
+    else if (run.length > 1) {
+      const album = [...run].reverse();
+      rows.push({ key: album[0].id, m: run[0], album });
+    }
+    run = [];
+  };
+  for (const m of list) {
+    const newer = run[run.length - 1];
+    if (newer && albumable(m) && m.sender_id === newer.sender_id && !newer.body && new Date(sentAt(newer)).getTime() - new Date(sentAt(m)).getTime() <= ALBUM_GAP) {
+      run.push(m);
+      continue;
+    }
+    flush();
+    if (albumable(m)) run = [m];
+    else rows.push({ key: m.id, m, album: null });
+  }
+  flush();
+  return rows;
+}
+
+const rowHas = (r: ChatRow, id: string) => (r.album ? r.album.some((x) => x.id === id) : r.m.id === id);
+
+/** How far up you scroll before the button back to the newest message shows. */
+const FAR_UP = 500;
 
 /** The time the oldest of these messages was written. */
 const oldestWritten = (list: Message[]) => list.reduce((min, m) => (m.created_at < min ? m.created_at : min), list[0]?.created_at ?? '');
@@ -136,7 +182,73 @@ function whenLabel(iso: string) {
   return `${day === 'Today' ? 'today' : day === 'Tomorrow' ? 'tomorrow' : day} at ${clockLabel(iso)}`;
 }
 
-function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin'; label: string; danger?: boolean; onPress: () => void }) {
+const ALBUM_WIDTH = 240;
+
+/** Photos sent together, as a grid. Tap one to open it, two quick taps for a heart, hold it for more. */
+function AlbumGrid({ photos, onTap, onHold }: { photos: Message[]; onTap: (m: Message) => void; onHold: (m: Message) => void }) {
+  const cols = photos.length <= 4 ? 2 : 3;
+  const size = Math.floor((ALBUM_WIDTH - (cols - 1) * 4) / cols);
+  return (
+    <View style={{ width: ALBUM_WIDTH, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+      {photos.map((p, i) => (
+        <Pressable
+          key={p.id}
+          onPress={() => onTap(p)}
+          onLongPress={() => onHold(p)}
+          delayLongPress={350}
+          accessibilityRole="button"
+          accessibilityLabel={`Photo ${i + 1} of ${photos.length}`}
+          accessibilityHint="Opens the photo. Hold for more."
+          // A short last row stretches to the full width.
+          style={({ pressed }) => ({ flexGrow: 1, flexBasis: size, height: photos.length === 2 ? 170 : size, opacity: pressed ? 0.85 : 1 })}>
+          <Photo path={p.image_path} label={`Photo ${i + 1} of ${photos.length}`} style={{ flex: 1, borderRadius: radius.sm }} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Times to be reminded about a message. */
+function remindOptions(): { label: string; at: Date }[] {
+  const current = new Date();
+  const at = (dayOffset: number, h: number) => {
+    const d = addDays(today(), dayOffset);
+    d.setHours(h, 0, 0, 0);
+    return d;
+  };
+  const out: { label: string; at: Date }[] = [{ label: 'In an hour', at: new Date(current.getTime() + 60 * 60 * 1000) }];
+  if (current < at(0, 17)) out.push({ label: 'This evening at 6 PM', at: at(0, 18) });
+  if (current < at(0, 20)) out.push({ label: 'Tonight at 9 PM', at: at(0, 21) });
+  out.push({ label: 'Tomorrow morning at 8 AM', at: at(1, 8) });
+  out.push({ label: 'Tomorrow evening at 6 PM', at: at(1, 18) });
+  return out;
+}
+
+/** The days the "looking back" card checks, furthest first, so the oldest one with messages wins. */
+function lookBackDays(): { label: string; day: Date }[] {
+  const out: { label: string; day: Date }[] = [];
+  const monthsAgo = (n: number) => {
+    const d = today();
+    const date = d.getDate();
+    d.setMonth(d.getMonth() - n);
+    // 31 March has no "a month ago": skip it rather than land on 3 March.
+    return d.getDate() === date ? d : null;
+  };
+  for (const [n, label] of [
+    [12, 'A year ago today'],
+    [6, 'Six months ago today'],
+    [1, 'A month ago today'],
+  ] as const) {
+    const d = monthsAgo(n);
+    if (d) out.push({ label, day: d });
+  }
+  out.push({ label: 'A week ago today', day: addDays(today(), -7) });
+  return out;
+}
+
+const LOOK_BACK_HIDDEN = 'chat-look-back-hidden';
+
+function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin' | 'bell'; label: string; danger?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
@@ -169,7 +281,7 @@ export default function Chat() {
   const [pins, setPins] = useState<Message[]>([]);
   // Which pin the banner shows. Tapping it shows that message, then moves on to the next pin.
   const [pinAt, setPinAt] = useState(0);
-  const params = useLocalSearchParams<{ photo?: string; day?: string }>();
+  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string }>();
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<Message | null>(null);
   const [scheduling, setScheduling] = useState(false);
@@ -189,7 +301,29 @@ export default function Chat() {
   // The message a tapped quote just scrolled to, glowing for a moment so you can spot it.
   const [flashId, setFlashId] = useState<string | null>(null);
   const [glow] = useState(() => new Animated.Value(0));
-  const listRef = useRef<FlatList<Message>>(null);
+  const listRef = useRef<FlatList<ChatRow>>(null);
+  // Scrolled up away from the newest messages, and how many came in from your partner since.
+  const [away, setAway] = useState(false);
+  const awayRef = useRef(false);
+  const [unseen, setUnseen] = useState(0);
+  // What you were writing before you started changing a message, to put back after.
+  const stash = useRef('');
+  // Effects: the picker that holding Send opens, the one playing now, and the ones already played.
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const [play, setPlay] = useState<{ effect: Effect; key: number } | null>(null);
+  const played = useRef(new Set<string>());
+  // Messages you've asked to be reminded about, and the one you're picking a time for.
+  const [reminders, setReminders] = useState<Set<string>>(new Set());
+  const [remindFor, setRemindFor] = useState<Message | null>(null);
+  const [note, setNote] = useState('');
+  // A message from a week, a month, six months or a year ago today.
+  const [lookBack, setLookBack] = useState<{ label: string; m: Message } | null>(null);
+  const lookBackDay = useRef('');
+  // The messages as they are now, for code that runs after a wait.
+  const messagesRef = useRef<Message[]>([]);
+  // A message a reminder opened the chat to show.
+  const [wantMsg, setWantMsg] = useState<string | null>(null);
+  const [seenMsg, setSeenMsg] = useState<string | null>(null);
   const jumpTries = useRef(0);
   const reduced = useReducedMotion();
   const focused = useRef(false);
@@ -221,6 +355,51 @@ export default function Chat() {
     setTimeout(() => composer.current?.focus(), 300);
   }, [askedPhoto]);
 
+  // A reminder opens the chat at its message.
+  const askedMsg = params.msg ?? null;
+  if (askedMsg !== seenMsg) {
+    setSeenMsg(askedMsg);
+    if (askedMsg) setWantMsg(askedMsg);
+  }
+  useEffect(() => {
+    if (askedMsg) router.setParams({ msg: undefined });
+  }, [askedMsg]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  });
+
+  const playEffect = useCallback((effect: unknown) => {
+    if (isEffect(effect)) setPlay({ effect, key: Date.now() });
+  }, []);
+
+  /** Finds a message from a week, a month, six months or a year ago today, once a day. */
+  const loadLookBack = useCallback(async () => {
+    if (!coupleId) return;
+    const day = toISODate(today());
+    if (lookBackDay.current === day) return;
+    lookBackDay.current = day;
+    const hidden = await AsyncStorage.getItem(LOOK_BACK_HIDDEN).catch(() => null);
+    if (hidden === day) return setLookBack(null);
+    for (const { label, day: d } of lookBackDays()) {
+      const { data, error: err } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('couple_id', coupleId)
+        .is('unsent_at', null)
+        .gte('created_at', d.toISOString())
+        .lt('created_at', addDays(d, 1).toISOString())
+        .order('created_at')
+        .limit(80);
+      if (err) return;
+      const list = (data ?? []) as Message[];
+      // A photo if there was one, otherwise the longest message.
+      const best = list.find((m) => m.image_path) ?? [...list].filter((m) => (m.body ?? '').length >= 8).sort((a, b) => (b.body ?? '').length - (a.body ?? '').length)[0];
+      if (best) return setLookBack({ label, m: best });
+    }
+    setLookBack(null);
+  }, [coupleId]);
+
   const load = useCallback(async () => {
     if (!coupleId) return;
     const [msgs, reacts, letters, pinned] = await Promise.all([
@@ -239,6 +418,12 @@ export default function Chat() {
     const whole = loaded.length < NEWEST;
     setMessages((prev) => sortMessages([...loaded, ...(whole ? [] : prev.filter((m) => !fresh.has(m.id) && m.created_at < cutoff))]));
     if (whole) setHasEarlier(false);
+    // A message sent with an effect plays it when you first see it.
+    const fresh1 = loaded.find((m) => m.sender_id !== userId && !m.read_at && !m.unsent_at && m.effect && !played.current.has(m.id));
+    if (fresh1) {
+      played.current.add(fresh1.id);
+      setTimeout(() => playEffect(fresh1.effect), 400);
+    }
     const map = new Map<string, Reaction[]>();
     for (const r of (reacts.data ?? []) as Reaction[]) map.set(r.message_id, [...(map.get(r.message_id) ?? []), r]);
     setReactions(map);
@@ -246,13 +431,15 @@ export default function Chat() {
     // A reply can quote a message from before the ones loaded. Fetch those so the quote still shows what it answers.
     const quoted = await fetchQuoted(coupleId, loaded, fresh);
     if (quoted.length) setFarQuotes((prev) => new Map([...prev, ...quoted.map((m) => [m.id, m] as const)]));
-  }, [coupleId, userId]);
+  }, [coupleId, userId, playEffect]);
 
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
       setChatOpen(true);
       load().then(markRead);
+      loadLookBack();
+      messageReminders().then(setReminders);
       // Keeps "Sends at" labels and the edit window honest while you look.
       const t = setInterval(() => setTick((n) => n + 1), 30_000);
       return () => {
@@ -261,7 +448,7 @@ export default function Chat() {
         clearInterval(t);
         pauseVoice();
       };
-    }, [load, markRead, pauseVoice]),
+    }, [load, markRead, pauseVoice, loadLookBack]),
   );
 
   // Live updates: new messages, hearts, edits, read receipts, scheduled messages arriving, and reactions.
@@ -280,6 +467,11 @@ export default function Chat() {
         const m = payload.new as Message;
         upsert(m);
         if (focused.current && m.sender_id !== userId) markRead();
+        if (awayRef.current && m.sender_id !== userId) setUnseen((n) => n + 1);
+        if (focused.current && m.sender_id !== userId && m.effect && !played.current.has(m.id)) {
+          played.current.add(m.id);
+          playEffect(m.effect);
+        }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `couple_id=eq.${coupleId}` }, (payload) => {
         const m = payload.new as Message;
@@ -306,16 +498,30 @@ export default function Chat() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [coupleId, userId, markRead]);
+  }, [coupleId, userId, markRead, playEffect]);
 
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  const rows = useMemo(() => toRows(messages), [messages]);
   // Redraws the messages when reactions change, a voice note starts or stops loading, an older quoted
   // message arrives, or a message glows after a tapped quote.
   const listExtra = useMemo(
-    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId }),
-    [reactions, playingId, loadingId, failedId, farQuotes, flashId],
+    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders }),
+    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders],
   );
   const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at).map(viewerPhoto), [messages]);
+
+  // Shows the message a reminder opened the chat for, once the chat has loaded.
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    if (!wantMsg || !hasMessages) return;
+    const t = setTimeout(() => {
+      setWantMsg(null);
+      revealById(wantMsg);
+    }, 300);
+    return () => clearTimeout(t);
+    // revealById reads the latest messages itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantMsg, hasMessages]);
 
   if (!ctx) return null;
   const { partner, couple, profile } = ctx;
@@ -328,19 +534,33 @@ export default function Chat() {
     setPhotoQuote(null);
   }
 
-  async function send(body: string | null, imagePath: string | null, deliverAt?: Date) {
+  async function send(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect) {
     setError('');
-    const { data, error: err } = await supabase
-      .from('messages')
-      .insert({ couple_id: couple.id, body, image_path: imagePath, ...answers(), deliver_at: deliverAt?.toISOString() ?? null })
-      .select()
-      .single();
+    const row = { couple_id: couple.id, body, image_path: imagePath, ...answers(), deliver_at: deliverAt?.toISOString() ?? null };
+    const withEffect: typeof row & { effect?: Effect } = effect ? { ...row, effect } : row;
+    let { data, error: err } = await supabase.from('messages').insert(withEffect).select().single();
+    // Before chat-effects.sql has run there's nowhere to keep the effect: send the message without it.
+    if (err && effect && /effect/i.test(err.message)) {
+      ({ data, error: err } = await supabase.from('messages').insert(row).select().single());
+      effect = undefined;
+    }
     if (err) throw err;
+    if (effect) {
+      played.current.add(data.id);
+      playEffect(effect);
+    }
     clearAnswer();
     setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
+    toNewest();
   }
 
-  async function sendText(deliverAt?: Date) {
+  /** Scrolls down to the newest message. */
+  function toNewest() {
+    listRef.current?.scrollToOffset({ offset: 0, animated: !reduced });
+    setUnseen(0);
+  }
+
+  async function sendText(deliverAt?: Date, effect?: Effect) {
     const body = (composer.current?.getText() ?? '').trim();
     if (drafts.length && !editing) return sendPhotos(body);
     if (!body || sending) return;
@@ -354,8 +574,10 @@ export default function Chat() {
         const id = editing.id;
         setMessages((prev) => prev.map((x) => (x.id === id ? { ...x, body, edited_at: new Date().toISOString() } : x)));
         setEditing(null);
+        composer.current?.setText(stash.current);
+        stash.current = '';
       } else {
-        await send(body, null, deliverAt);
+        await send(body, null, deliverAt, effect);
       }
     } catch (e) {
       composer.current?.setText(body);
@@ -412,6 +634,7 @@ export default function Chat() {
     if (err) return setError(friendlyError(err));
     clearAnswer();
     setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
+    toNewest();
   }
 
   async function startVoice() {
@@ -443,6 +666,7 @@ export default function Chat() {
       clearAnswer();
       setRecording(false);
       setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
+      toNewest();
       return true;
     } catch (e) {
       setError(friendlyError(e));
@@ -473,7 +697,10 @@ export default function Chat() {
           const start = photos.findIndex((p) => p.path === m.image_path);
           if (start >= 0) setViewer({ photos, start });
         }, 300)
-      : null;
+      : isEffect(m.effect) && !m.unsent_at
+        ? // One tap on a message sent with an effect plays it again.
+          setTimeout(() => playEffect(m.effect), 300)
+        : null;
     lastTap.current = { id: m.id, at, timer };
   }
 
@@ -509,6 +736,7 @@ export default function Chat() {
   function startEdit(m: Message) {
     setMenu(null);
     clearAnswer();
+    if (!editing) stash.current = composer.current?.getText() ?? '';
     setEditing(m);
     composer.current?.setText(m.body ?? '');
     setTimeout(() => composer.current?.focus(), 150);
@@ -562,27 +790,70 @@ export default function Chat() {
     }
   }
 
-  /** Tapping the pinned banner shows that message (loading earlier ones if it's further up), then moves to the next pin. */
-  async function openPin() {
+  /** Tapping the pinned banner shows that message, then moves to the next pin. */
+  function openPin() {
     const p = pins[pinAt % pins.length];
     if (!p) return;
     setPinAt((n) => (n + 1) % Math.max(pins.length, 1));
-    if (messages.some((x) => x.id === p.id)) return jumpTo(p.id, messages);
-    if (!coupleId || !messages.length) return;
-    // An older pin: load everything from it up to what's loaded, then show it.
+    reveal(p);
+  }
+
+  /** Scrolls to a message, loading earlier ones first if it's further up than what's loaded. */
+  async function reveal(p: Message) {
+    const list = messagesRef.current;
+    if (list.some((x) => x.id === p.id)) return jumpTo(p.id, list);
+    if (!coupleId || !list.length) return;
     const { data, error: err } = await supabase
       .from('messages')
       .select('*')
       .eq('couple_id', coupleId)
       .gte('created_at', p.created_at)
-      .lt('created_at', oldestWritten(messages))
+      .lt('created_at', oldestWritten(list))
       .order('created_at', { ascending: false })
       .limit(2000);
     if (err) return setError(friendlyError(err));
-    const have = new Set(messages.map((m) => m.id));
-    const merged = sortMessages([...messages, ...((data ?? []) as Message[]).filter((m) => !have.has(m.id))]);
+    const have = new Set(list.map((m) => m.id));
+    const merged = sortMessages([...list, ...((data ?? []) as Message[]).filter((m) => !have.has(m.id))]);
     setMessages(merged);
     setTimeout(() => jumpTo(p.id, merged), 150);
+  }
+
+  async function revealById(id: string) {
+    const have = messagesRef.current.find((x) => x.id === id);
+    if (have) return reveal(have);
+    const { data } = await supabase.from('messages').select('*').eq('id', id).maybeSingle();
+    if (data) reveal(data as Message);
+  }
+
+  function showNote(text: string) {
+    setNote(text);
+    setTimeout(() => setNote((n) => (n === text ? '' : n)), 4000);
+  }
+
+  async function remind(m: Message, at: Date) {
+    setRemindFor(null);
+    const who = m.sender_id === userId ? 'You' : partner.name;
+    const body = profile.private_notifications ? 'A message you asked to be reminded about' : `${who}: ${snippet(m)}`;
+    const problem = await remindAboutMessage(m.id, at, '🔔 Reminder', body).catch(() => 'Couldn\'t set the reminder. Try again.');
+    if (problem) return setError(problem);
+    setReminders((prev) => new Set([...prev, m.id]));
+    showNote(`I'll remind you ${whenLabel(at.toISOString())}.`);
+  }
+
+  async function cancelRemind(m: Message) {
+    setRemindFor(null);
+    await cancelMessageReminder(m.id);
+    setReminders((prev) => {
+      const next = new Set(prev);
+      next.delete(m.id);
+      return next;
+    });
+    showNote('Reminder cancelled.');
+  }
+
+  function hideLookBack() {
+    setLookBack(null);
+    AsyncStorage.setItem(LOOK_BACK_HIDDEN, toISODate(today())).catch(() => {});
   }
 
   /** Tapping the quote on a reply shows what it answers: a photo opens, anything else is scrolled to and glows. */
@@ -597,7 +868,7 @@ export default function Chat() {
 
   /** Scrolls to a message and makes it glow for a moment. */
   function jumpTo(id: string, list: Message[]) {
-    const index = list.findIndex((x) => x.id === id);
+    const index = toRows(list).findIndex((r) => rowHas(r, id));
     if (index < 0) return;
     jumpTries.current = 0;
     listRef.current?.scrollToIndex({ index, animated: !reduced, viewPosition: 0.5 });
@@ -713,244 +984,334 @@ export default function Chat() {
           ) : null}
         </Pressable>
       )}
+      {lookBack && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginTop: space.sm, borderRadius: radius.md, backgroundColor: c.accentSoft }}>
+          <Pressable
+            onPress={() => reveal(lookBack.m)}
+            accessibilityRole="button"
+            accessibilityLabel={`${lookBack.label}: ${lookBack.m.sender_id === userId ? 'you' : partner.name} said ${snippet(lookBack.m)}`}
+            accessibilityHint="Shows it in the chat"
+            style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.md, paddingVertical: space.sm, opacity: pressed ? 0.75 : 1 })}>
+            <T style={{ fontSize: 20, lineHeight: 26 }}>🕰️</T>
+            <View style={{ flex: 1 }}>
+              <T variant="fine" accent style={{ fontWeight: '700' }}>
+                {lookBack.label}
+              </T>
+              <T variant="small" numberOfLines={1}>
+                {lookBack.m.sender_id === userId ? 'You' : partner.name}: {snippet(lookBack.m)}
+              </T>
+            </View>
+            {lookBack.m.image_path ? <Photo path={lookBack.m.image_path} label="The photo from then" style={{ width: 34, height: 34, borderRadius: 6 }} /> : null}
+          </Pressable>
+          <Pressable onPress={hideLookBack} accessibilityRole="button" accessibilityLabel="Hide until tomorrow" hitSlop={8} style={{ padding: space.md }}>
+            <Glyph name="close" color={c.muted} size={16} />
+          </Pressable>
+        </View>
+      )}
       {/*
         On iPhone the tab bar floats over the screen, so the composer leaves room for it, and that room
         can sit behind the keyboard too. On Android the screen already ends above the tab bar, so the
         composer sits right on it (tabBarInset is 0) and the message box rests just above the keyboard.
       */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-tabBarInset}>
-        <FlatList
-          ref={listRef}
-          inverted
-          data={messages}
-          keyExtractor={(m) => m.id}
-          onScrollToIndexFailed={(info) => {
-            // Messages have different heights, so one far up may not be measured yet: go near it, then try again.
-            if (jumpTries.current++ > 3) return;
-            listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-            setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: !reduced, viewPosition: 0.5 }), 120);
-          }}
-          contentContainerStyle={{ padding: space.lg, gap: 6 }}
-          keyboardShouldPersistTaps="handled"
-          extraData={listExtra}
-          // The list is upside down, so its end is the top of the chat: earlier messages load as you get near it.
-          onEndReached={loadEarlier}
-          onEndReachedThreshold={0.5}
-          // Room at the bottom for their animal while they type, so it doesn't sit on their last message.
-          ListHeaderComponent={room.partnerTyping ? <View style={{ height: 44 }} /> : undefined}
-          ListFooterComponent={
-            hasEarlier && messages.length ? (
-              <View style={{ alignItems: 'center', paddingVertical: space.md }}>
-                {earlierFailed ? (
-                  <Pressable onPress={loadEarlier} accessibilityRole="button" style={({ pressed }) => ({ padding: space.sm, opacity: pressed ? 0.6 : 1 })}>
-                    <T variant="small" accent>
-                      Couldn’t load earlier messages. Tap to try again.
-                    </T>
-                  </Pressable>
-                ) : (
-                  <ActivityIndicator color={c.accent} accessibilityLabel="Loading earlier messages" />
-                )}
-              </View>
-            ) : (
-              <T variant="fine" style={{ textAlign: 'center', marginBottom: space.md }}>
-                Double tap a message to send a heart. Hold it for more. Swipe right to reply.
-              </T>
-            )
-          }
-          ListEmptyComponent={
-            <T muted style={{ textAlign: 'center', marginTop: space.xl, transform: [{ scaleY: -1 }] }}>
-              Say hi to {partner.name}. Only the two of you can read this chat.
-            </T>
-          }
-          renderItem={({ item: m, index }) => {
-            const mine = m.sender_id === userId;
-            const unsent = !!m.unsent_at;
-            const isSticker = !!m.sticker && !unsent;
-            const look = unsent || isSticker ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
-            const onAccent = mine && !unsent && !isSticker;
-            const textColor = look ? bubbleInk(look, dark).text : onAccent ? c.onAccent : c.ink;
-            const fineColor = look ? bubbleInk(look, dark).fine : onAccent ? c.onAccent : c.muted;
-            const quoted = m.reply_to ? (byId.get(m.reply_to) ?? farQuotes.get(m.reply_to)) : undefined;
-            const quotedWho = quoted ? (quoted.sender_id === userId ? 'You' : partner.name) : null;
-            const quotedPhoto = quoted && !quoted.unsent_at ? quoted.image_path : null;
-            // A quoted photo always opens. Anything else can be scrolled to while it's in the list.
-            const canOpenQuote = !!quoted && !quoted.unsent_at && (!!quotedPhoto || byId.has(quoted.id));
-            const content = unsent ? (
-              <T color={c.muted} style={{ paddingHorizontal: 14, paddingVertical: 10, fontStyle: 'italic' }}>
-                {mine ? 'You unsent a message' : `${partner.name} unsent a message`}
-              </T>
-            ) : (
-              <>
-                {m.reply_to && (
-                  <Pressable
-                    onPress={() => quoted && openQuoted(quoted)}
-                    onLongPress={() => setMenu(m)}
-                    delayLongPress={350}
-                    disabled={!canOpenQuote}
-                    accessibilityRole={canOpenQuote ? 'button' : undefined}
-                    accessibilityLabel={`In reply to ${quotedWho ?? 'a message'}: ${snippet(quoted)}`}
-                    accessibilityHint={canOpenQuote ? (quotedPhoto ? 'Opens the photo' : 'Shows that message') : undefined}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 8,
-                      marginHorizontal: 8,
-                      marginTop: 8,
-                      paddingLeft: 10,
-                      paddingRight: quotedPhoto ? 6 : 10,
-                      paddingVertical: 6,
-                      borderLeftWidth: 3,
-                      borderLeftColor: onAccent && !look ? c.onAccent : c.accent,
-                      borderRadius: 8,
-                      backgroundColor: 'rgba(127,127,127,0.15)',
-                      opacity: pressed ? 0.7 : 1,
-                    })}>
-                    <View style={{ flexGrow: 1, flexShrink: 1 }}>
-                      {quotedWho ? (
-                        <T variant="fine" color={fineColor} style={{ fontWeight: '700' }}>
-                          {quotedWho}
-                        </T>
-                      ) : null}
-                      <T variant="small" color={textColor} numberOfLines={2}>
-                        {snippet(quoted)}
+        {/* The chat, with a button back down to the newest message once you scroll up. */}
+        <View style={{ flex: 1 }}>
+          <FlatList
+            ref={listRef}
+            inverted
+            data={rows}
+            keyExtractor={(r) => r.key}
+            onScrollToIndexFailed={(info) => {
+              // Messages have different heights, so one far up may not be measured yet: go near it, then try again.
+              if (jumpTries.current++ > 3) return;
+              listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+              setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: !reduced, viewPosition: 0.5 }), 120);
+            }}
+            contentContainerStyle={{ padding: space.lg, gap: 6 }}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={100}
+            onScroll={(e) => {
+              // The list is upside down, so how far you are from the bottom is its scroll offset.
+              const far = e.nativeEvent.contentOffset.y > FAR_UP;
+              if (far === awayRef.current) return;
+              awayRef.current = far;
+              setAway(far);
+              if (!far) setUnseen(0);
+            }}
+            extraData={listExtra}
+            // The list is upside down, so its end is the top of the chat: earlier messages load as you get near it.
+            onEndReached={loadEarlier}
+            onEndReachedThreshold={0.5}
+            // Room at the bottom for their animal while they type, so it doesn't sit on their last message.
+            ListHeaderComponent={room.partnerTyping ? <View style={{ height: 44 }} /> : undefined}
+            ListFooterComponent={
+              hasEarlier && messages.length ? (
+                <View style={{ alignItems: 'center', paddingVertical: space.md }}>
+                  {earlierFailed ? (
+                    <Pressable onPress={loadEarlier} accessibilityRole="button" style={({ pressed }) => ({ padding: space.sm, opacity: pressed ? 0.6 : 1 })}>
+                      <T variant="small" accent>
+                        Couldn’t load earlier messages. Tap to try again.
                       </T>
-                    </View>
-                    {quotedPhoto ? <Photo path={quotedPhoto} label="The photo this replies to" style={{ width: 44, height: 44, borderRadius: 6 }} /> : null}
-                  </Pressable>
-                )}
-                {m.quote_photo && (
-                  <Pressable
-                    onPress={() => setViewer({ photos: [{ path: m.quote_photo!, caption: null, note: m.quote_day ? `Photo of the day · ${dayLabel(m.quote_day)}` : 'Photo of the day' }], start: 0 })}
-                    onLongPress={() => setMenu(m)}
-                    delayLongPress={350}
-                    accessibilityRole="button"
-                    accessibilityLabel={`In reply to ${mine ? `${partner.name}'s` : 'your'} photo of the day`}
-                    accessibilityHint="Opens the photo"
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 8,
-                      marginHorizontal: 8,
-                      marginTop: 8,
-                      paddingLeft: 10,
-                      paddingRight: 6,
-                      paddingVertical: 6,
-                      borderLeftWidth: 3,
-                      borderLeftColor: onAccent && !look ? c.onAccent : c.accent,
-                      borderRadius: 8,
-                      backgroundColor: 'rgba(127,127,127,0.15)',
-                      opacity: pressed ? 0.7 : 1,
-                    })}>
-                    <View style={{ flexGrow: 1, flexShrink: 1 }}>
-                      <T variant="fine" color={fineColor} style={{ fontWeight: '700' }}>
-                        {mine ? `${partner.name}'s photo of the day` : 'Your photo of the day'}
-                      </T>
-                      <T variant="small" color={textColor} numberOfLines={1}>
-                        {m.quote_day ? `📷 ${dayLabel(m.quote_day)}` : '📷 Photo'}
-                      </T>
-                    </View>
-                    <Photo path={m.quote_photo} label="The photo of the day this replies to" style={{ width: 44, height: 44, borderRadius: 6 }} />
-                  </Pressable>
-                )}
-                {m.image_path && <Photo path={m.image_path} style={{ width: 220, height: 220, borderRadius: radius.md }} />}
-                {isSticker && (
-                  <View style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
-                    <StickerArt sticker={m.sticker!} />
-                  </View>
-                )}
-                {m.audio_path ? <VoiceNote voice={voice} id={m.id} path={m.audio_path} ms={m.audio_ms} ink={textColor} fine={fineColor} /> : null}
-                {m.body ? (
-                  <T color={textColor} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
-                    {m.body}
-                  </T>
-                ) : null}
-              </>
-            );
-            const older = messages[index + 1];
-            const day = toISODate(new Date(sentAt(m)));
-            const newDay = !older || toISODate(new Date(sentAt(older))) !== day;
-            const list = reactions.get(m.id) ?? [];
-            const pending = waiting(m);
-            return (
-              <View style={{ gap: 2 }}>
-                {newDay && (
-                  <T variant="eyebrow" muted style={{ textAlign: 'center', marginVertical: space.sm }}>
-                    {dayLabel(day)}
-                  </T>
-                )}
-                <View>
-                  {m.id === flashId && (
-                    <Animated.View
-                      pointerEvents="none"
-                      style={{ position: 'absolute', left: -space.lg, right: -space.lg, top: -4, bottom: -4, backgroundColor: alpha(c.accent, dark ? 0.26 : 0.18), opacity: glow }}
-                    />
+                    </Pressable>
+                  ) : (
+                    <ActivityIndicator color={c.accent} accessibilityLabel="Loading earlier messages" />
                   )}
-                  <SwipeToReply onReply={() => !unsent && startReply(m)}>
-                    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending ? 0.7 : 1 }}>
-                      <Pressable
-                        onPress={() => tap(m)}
-                        onLongPress={() => !unsent && setMenu(m)}
-                        delayLongPress={350}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${snippet(m)}. Double tap to ${m.hearted ? 'remove the heart' : 'send a heart'}. Hold for more.`}
-                        style={
-                          look || isSticker
-                            ? undefined
-                            : {
-                                backgroundColor: unsent ? 'transparent' : mine ? c.accent : c.surface,
-                                borderColor: unsent ? c.line : mine ? c.accent : c.line,
-                                borderStyle: unsent ? 'dashed' : 'solid',
-                                borderWidth: 1,
-                                borderRadius: radius.lg,
-                                borderBottomRightRadius: mine ? 6 : radius.lg,
-                                borderBottomLeftRadius: mine ? radius.lg : 6,
-                                padding: m.image_path ? 4 : 0,
-                                overflow: 'hidden',
-                              }
-                        }>
-                        {look ? (
-                          <LoveBubble look={look} mine={mine}>
-                            <View style={{ padding: m.image_path ? 4 : 0 }}>{content}</View>
-                          </LoveBubble>
-                        ) : (
-                          content
-                        )}
-                      </Pressable>
-                      {(m.hearted || list.length > 0) && (
-                        <Row gap={4} style={{ marginTop: -8, marginHorizontal: 8 }}>
-                          {m.hearted && (
-                            <View style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 }}>
-                              <Glyph name="heart" color={c.accent} size={12} />
-                            </View>
-                          )}
-                          {list.map((r) => (
-                            <Pressable
-                              key={r.user_id}
-                              onPress={() => r.user_id === userId && react(m, null)}
-                              accessibilityLabel={`${r.user_id === userId ? 'You' : partner.name} reacted ${r.emoji}`}
-                              style={{ backgroundColor: r.user_id === userId ? c.accentSoft : c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
-                              <T style={{ fontSize: 13, lineHeight: 17 }}>{r.emoji}</T>
-                            </Pressable>
-                          ))}
-                        </Row>
-                      )}
-                      <T variant="fine" style={{ marginHorizontal: 6, marginTop: 2 }}>
-                        {pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : clockLabel(sentAt(m))}
-                        {m.edited_at && !unsent ? ' · edited' : ''}
-                        {m.pinned_at && !unsent ? ' · 📌' : ''}
-                        {mine && !pending && m.id === lastMineId ? (m.read_at ? ' · Seen' : ' · Sent') : ''}
-                      </T>
-                    </View>
-                  </SwipeToReply>
                 </View>
-              </View>
-            );
-          }}
-        />
+              ) : (
+                <T variant="fine" style={{ textAlign: 'center', marginBottom: space.md }}>
+                  Double tap a message to send a heart. Hold it for more. Swipe right to reply.
+                </T>
+              )
+            }
+            ListEmptyComponent={
+              <T muted style={{ textAlign: 'center', marginTop: space.xl, transform: [{ scaleY: -1 }] }}>
+                Say hi to {partner.name}. Only the two of you can read this chat.
+              </T>
+            }
+            renderItem={({ item: row, index }) => {
+              const { m, album } = row;
+              const members = album ?? [m];
+              const caption = album ? album[0].body : m.body;
+              const link = !m.unsent_at && !album ? firstLink(caption) : null;
+              const mine = m.sender_id === userId;
+              const unsent = !!m.unsent_at;
+              const isSticker = !!m.sticker && !unsent;
+              const look = unsent || isSticker ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
+              const onAccent = mine && !unsent && !isSticker;
+              const textColor = look ? bubbleInk(look, dark).text : onAccent ? c.onAccent : c.ink;
+              const fineColor = look ? bubbleInk(look, dark).fine : onAccent ? c.onAccent : c.muted;
+              const quoted = m.reply_to ? (byId.get(m.reply_to) ?? farQuotes.get(m.reply_to)) : undefined;
+              const quotedWho = quoted ? (quoted.sender_id === userId ? 'You' : partner.name) : null;
+              const quotedPhoto = quoted && !quoted.unsent_at ? quoted.image_path : null;
+              // A quoted photo always opens. Anything else can be scrolled to while it's in the list.
+              const canOpenQuote = !!quoted && !quoted.unsent_at && (!!quotedPhoto || byId.has(quoted.id));
+              const content = unsent ? (
+                <T color={c.muted} style={{ paddingHorizontal: 14, paddingVertical: 10, fontStyle: 'italic' }}>
+                  {mine ? 'You unsent a message' : `${partner.name} unsent a message`}
+                </T>
+              ) : (
+                <>
+                  {m.reply_to && (
+                    <Pressable
+                      onPress={() => quoted && openQuoted(quoted)}
+                      onLongPress={() => setMenu(m)}
+                      delayLongPress={350}
+                      disabled={!canOpenQuote}
+                      accessibilityRole={canOpenQuote ? 'button' : undefined}
+                      accessibilityLabel={`In reply to ${quotedWho ?? 'a message'}: ${snippet(quoted)}`}
+                      accessibilityHint={canOpenQuote ? (quotedPhoto ? 'Opens the photo' : 'Shows that message') : undefined}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginHorizontal: 8,
+                        marginTop: 8,
+                        paddingLeft: 10,
+                        paddingRight: quotedPhoto ? 6 : 10,
+                        paddingVertical: 6,
+                        borderLeftWidth: 3,
+                        borderLeftColor: onAccent && !look ? c.onAccent : c.accent,
+                        borderRadius: 8,
+                        backgroundColor: 'rgba(127,127,127,0.15)',
+                        opacity: pressed ? 0.7 : 1,
+                      })}>
+                      <View style={{ flexGrow: 1, flexShrink: 1 }}>
+                        {quotedWho ? (
+                          <T variant="fine" color={fineColor} style={{ fontWeight: '700' }}>
+                            {quotedWho}
+                          </T>
+                        ) : null}
+                        <T variant="small" color={textColor} numberOfLines={2}>
+                          {snippet(quoted)}
+                        </T>
+                      </View>
+                      {quotedPhoto ? <Photo path={quotedPhoto} label="The photo this replies to" style={{ width: 44, height: 44, borderRadius: 6 }} /> : null}
+                    </Pressable>
+                  )}
+                  {m.quote_photo && (
+                    <Pressable
+                      onPress={() => setViewer({ photos: [{ path: m.quote_photo!, caption: null, note: m.quote_day ? `Photo of the day · ${dayLabel(m.quote_day)}` : 'Photo of the day' }], start: 0 })}
+                      onLongPress={() => setMenu(m)}
+                      delayLongPress={350}
+                      accessibilityRole="button"
+                      accessibilityLabel={`In reply to ${mine ? `${partner.name}'s` : 'your'} photo of the day`}
+                      accessibilityHint="Opens the photo"
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginHorizontal: 8,
+                        marginTop: 8,
+                        paddingLeft: 10,
+                        paddingRight: 6,
+                        paddingVertical: 6,
+                        borderLeftWidth: 3,
+                        borderLeftColor: onAccent && !look ? c.onAccent : c.accent,
+                        borderRadius: 8,
+                        backgroundColor: 'rgba(127,127,127,0.15)',
+                        opacity: pressed ? 0.7 : 1,
+                      })}>
+                      <View style={{ flexGrow: 1, flexShrink: 1 }}>
+                        <T variant="fine" color={fineColor} style={{ fontWeight: '700' }}>
+                          {mine ? `${partner.name}'s photo of the day` : 'Your photo of the day'}
+                        </T>
+                        <T variant="small" color={textColor} numberOfLines={1}>
+                          {m.quote_day ? `📷 ${dayLabel(m.quote_day)}` : '📷 Photo'}
+                        </T>
+                      </View>
+                      <Photo path={m.quote_photo} label="The photo of the day this replies to" style={{ width: 44, height: 44, borderRadius: 6 }} />
+                    </Pressable>
+                  )}
+                  {album ? (
+                    <AlbumGrid photos={album} onTap={tap} onHold={setMenu} />
+                  ) : m.image_path ? (
+                    <Photo path={m.image_path} style={{ width: 220, height: 220, borderRadius: radius.md }} />
+                  ) : null}
+                  {isSticker && (
+                    <View style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
+                      <StickerArt sticker={m.sticker!} />
+                    </View>
+                  )}
+                  {m.audio_path ? <VoiceNote voice={voice} id={m.id} path={m.audio_path} ms={m.audio_ms} ink={textColor} fine={fineColor} /> : null}
+                  {caption ? <LinkedText text={caption} color={textColor} style={{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }} /> : null}
+                  {link ? <LinkPreview url={link} ink={textColor} fine={fineColor} /> : null}
+                </>
+              );
+              const older = rows[index + 1]?.m;
+              const day = toISODate(new Date(sentAt(m)));
+              const newDay = !older || toISODate(new Date(sentAt(older))) !== day;
+              // Hearts and reactions on any photo of an album show together under it.
+              const hearted = members.filter((x) => x.hearted);
+              const list = members.flatMap((x) => (reactions.get(x.id) ?? []).map((r) => ({ r, on: x })));
+              const pending = waiting(m);
+              return (
+                <View style={{ gap: 2 }}>
+                  {newDay && (
+                    <T variant="eyebrow" muted style={{ textAlign: 'center', marginVertical: space.sm }}>
+                      {dayLabel(day)}
+                    </T>
+                  )}
+                  <View>
+                    {!!flashId && rowHas(row, flashId) && (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={{ position: 'absolute', left: -space.lg, right: -space.lg, top: -4, bottom: -4, backgroundColor: alpha(c.accent, dark ? 0.26 : 0.18), opacity: glow }}
+                      />
+                    )}
+                    <SwipeToReply onReply={() => !unsent && startReply(m)}>
+                      <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending ? 0.7 : 1 }}>
+                        <Pressable
+                          onPress={() => tap(m)}
+                          onLongPress={() => !unsent && setMenu(m)}
+                          delayLongPress={350}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            album
+                              ? `${album.length} photos${caption ? `: ${caption}` : ''}. Hold for more.`
+                              : `${snippet(m)}. Double tap to ${m.hearted ? 'remove the heart' : 'send a heart'}. Hold for more.`
+                          }
+                          style={
+                            look || isSticker
+                              ? undefined
+                              : {
+                                  backgroundColor: unsent ? 'transparent' : mine ? c.accent : c.surface,
+                                  borderColor: unsent ? c.line : mine ? c.accent : c.line,
+                                  borderStyle: unsent ? 'dashed' : 'solid',
+                                  borderWidth: 1,
+                                  borderRadius: radius.lg,
+                                  borderBottomRightRadius: mine ? 6 : radius.lg,
+                                  borderBottomLeftRadius: mine ? radius.lg : 6,
+                                  padding: m.image_path ? 4 : 0,
+                                  overflow: 'hidden',
+                                }
+                          }>
+                          {look ? (
+                            <LoveBubble look={look} mine={mine}>
+                              <View style={{ padding: m.image_path ? 4 : 0 }}>{content}</View>
+                            </LoveBubble>
+                          ) : (
+                            content
+                          )}
+                        </Pressable>
+                        {(hearted.length > 0 || list.length > 0) && (
+                          <Row gap={4} style={{ marginTop: -8, marginHorizontal: 8 }}>
+                            {hearted.map((x) => (
+                              <View key={x.id} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 }}>
+                                <Glyph name="heart" color={c.accent} size={12} />
+                              </View>
+                            ))}
+                            {list.map(({ r, on }) => (
+                              <Pressable
+                                key={`${on.id}:${r.user_id}`}
+                                onPress={() => r.user_id === userId && react(on, null)}
+                                accessibilityLabel={`${r.user_id === userId ? 'You' : partner.name} reacted ${r.emoji}`}
+                                style={{ backgroundColor: r.user_id === userId ? c.accentSoft : c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
+                                <T style={{ fontSize: 13, lineHeight: 17 }}>{r.emoji}</T>
+                              </Pressable>
+                            ))}
+                          </Row>
+                        )}
+                        <T variant="fine" style={{ marginHorizontal: 6, marginTop: 2 }}>
+                          {pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : clockLabel(sentAt(m))}
+                          {members.some((x) => x.edited_at) && !unsent ? ' · edited' : ''}
+                          {members.some((x) => x.pinned_at) && !unsent ? ' · 📌' : ''}
+                          {isEffect(m.effect) && !unsent ? ` · ${effectEmoji(m.effect)}` : ''}
+                          {members.some((x) => reminders.has(x.id)) ? ' · 🔔' : ''}
+                          {mine && !pending && m.id === lastMineId ? (m.read_at ? ' · Seen' : ' · Sent') : ''}
+                        </T>
+                      </View>
+                    </SwipeToReply>
+                  </View>
+                </View>
+              );
+            }}
+          />
+          {away && (
+            <Pressable
+              onPress={toNewest}
+              accessibilityRole="button"
+              accessibilityLabel={unseen ? `${unseen === 1 ? '1 new message' : `${unseen} new messages`}. Go to the newest` : 'Go to the newest message'}
+              hitSlop={6}
+              style={({ pressed }) => ({
+                position: 'absolute',
+                right: space.lg,
+                bottom: space.md,
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: c.surface,
+                borderWidth: 1,
+                borderColor: c.line,
+                alignItems: 'center',
+                justifyContent: 'center',
+                elevation: 3,
+                shadowColor: '#000',
+                shadowOpacity: 0.15,
+                shadowRadius: 6,
+                shadowOffset: { width: 0, height: 2 },
+                opacity: pressed ? 0.8 : 1,
+              })}>
+              <Glyph name="down" color={c.ink} />
+              {unseen > 0 && (
+                <View
+                  pointerEvents="none"
+                  style={{ position: 'absolute', top: -6, right: -4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}>
+                  <T variant="fine" color={c.onAccent} style={{ fontWeight: '800', lineHeight: 15 }}>
+                    {unseen > 99 ? '99+' : unseen}
+                  </T>
+                </View>
+              )}
+            </Pressable>
+          )}
+        </View>
         <TypingCritter typing={room.partnerTyping} animal={partner.animal} name={partner.name} />
         {error ? (
           <T variant="small" color={c.danger} style={{ paddingHorizontal: space.lg }}>
             {error}
+          </T>
+        ) : note ? (
+          <T variant="small" accent style={{ paddingHorizontal: space.lg }} accessibilityLiveRegion="polite">
+            {note}
           </T>
         ) : null}
         {(replyTo || editing || photoQuote) && (
@@ -974,7 +1335,10 @@ export default function Chat() {
             <IconButton
               label="Cancel"
               onPress={() => {
-                if (editing) composer.current?.setText('');
+                if (editing) {
+                  composer.current?.setText(stash.current);
+                  stash.current = '';
+                }
                 setEditing(null);
                 clearAnswer();
               }}>
@@ -1031,6 +1395,7 @@ export default function Chat() {
             )}
             <Composer
               ref={composer}
+              draftKey={userId ? `chat-draft:${userId}` : undefined}
               editing={!!editing}
               hasPhotos={drafts.length > 0}
               onSend={() => sendText()}
@@ -1039,6 +1404,7 @@ export default function Chat() {
               onPhoto={addPhotos}
               onVoice={startVoice}
               onTyping={room.typing}
+              onEffects={() => setEffectsOpen(true)}
             />
           </>
         )}
@@ -1063,6 +1429,16 @@ export default function Chat() {
             <View>
               <MenuRow icon="reply" label="Reply" onPress={() => startReply(menu)} />
               {!waiting(menu) ? <MenuRow icon="pin" label={menu.pinned_at ? 'Unpin' : 'Pin to the top'} onPress={() => pin(menu, !menu.pinned_at)} /> : null}
+              {!waiting(menu) ? (
+                <MenuRow
+                  icon="bell"
+                  label={reminders.has(menu.id) ? 'Change the reminder' : 'Remind me about this'}
+                  onPress={() => {
+                    setRemindFor(menu);
+                    setMenu(null);
+                  }}
+                />
+              ) : null}
               {menu.body ? (
                 <MenuRow
                   icon="copy"
@@ -1105,6 +1481,56 @@ export default function Chat() {
         )}
       </Sheet>
 
+      <Sheet open={effectsOpen} onClose={() => setEffectsOpen(false)}>
+        <T variant="heading">Send with an effect</T>
+        <T variant="small" muted>
+          It fills the screen as your message lands, for you and for {partner.name}. Tap the message later to see it again.
+        </T>
+        <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+          {EFFECTS.map((e) => (
+            <Pressable
+              key={e.key}
+              onPress={() => {
+                setEffectsOpen(false);
+                sendText(undefined, e.key);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Send with ${e.label.toLowerCase()}`}
+              accessibilityHint={e.hint}
+              style={({ pressed }) => ({
+                flexGrow: 1,
+                flexBasis: '45%',
+                alignItems: 'center',
+                gap: 4,
+                paddingVertical: space.md,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: c.line,
+                backgroundColor: pressed ? c.accentSoft : c.surface,
+              })}>
+              <T style={{ fontSize: 32, lineHeight: 40 }}>{e.emoji}</T>
+              <T variant="strong">{e.label}</T>
+            </Pressable>
+          ))}
+        </Row>
+      </Sheet>
+
+      <Sheet open={!!remindFor} onClose={() => setRemindFor(null)}>
+        <T variant="heading">Remind me</T>
+        <T variant="small" muted>
+          You get a notification with this message at the time you pick, and tapping it brings you back here. Only you get it.
+        </T>
+        {remindFor && (
+          <T variant="small" numberOfLines={2} style={{ fontStyle: 'italic' }}>
+            “{snippet(remindFor)}”
+          </T>
+        )}
+        {remindOptions().map((o) => (
+          <Button key={o.label} title={o.label} variant="outline" onPress={() => remindFor && remind(remindFor, o.at)} />
+        ))}
+        {remindFor && reminders.has(remindFor.id) ? <Button title="Cancel the reminder" variant="outline" onPress={() => cancelRemind(remindFor)} /> : null}
+      </Sheet>
+
       <StickerPicker open={stickers} onClose={() => setStickers(false)} onPick={sendSticker} animal={profile.animal} />
       <PhotoViewer photos={viewer?.photos ?? []} start={viewer ? viewer.start : null} onClose={() => setViewer(null)} />
       <PartnerCard open={cardOpen} onClose={() => setCardOpen(false)} />
@@ -1116,6 +1542,7 @@ export default function Chat() {
           setEditingPhoto(null);
         }}
       />
+      <MessageEffect play={play} />
     </SafeAreaView>
   );
 }
