@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeBackdrop } from '@/components/backdrop';
 import { Avatar, Button, Card, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
 import { clockLabel, dayLabel, today } from '@/lib/dates';
+import { refreshQuestionReminder } from '@/lib/notifications';
 import { useQuestions } from '@/lib/questions';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -47,6 +48,7 @@ export default function QuestionScreen() {
     setBusy(false);
     if (err) return setError(friendlyError(err));
     setAnswer('');
+    refreshQuestionReminder();
     await reload();
   }
 
