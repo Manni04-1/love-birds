@@ -26,6 +26,8 @@ export type ParsedSticker = { animal: string; emoji: string; text: string; extra
 export function parseSticker(sticker: string | null | undefined): ParsedSticker | null {
   if (!sticker) return null;
   const [animal, caption] = sticker.split(':');
+  // A hug from the chat is saved as hug:animal, with the animal of whoever sent it.
+  if (animal === 'hug') return { animal: caption, emoji: ANIMALS.find((x) => x.key === caption)?.emoji ?? '🦜', text: 'Sent a hug', extra: '🤗' };
   const a = ANIMALS.find((x) => x.key === animal);
   const cap = STICKER_CAPTIONS.find((x) => x.key === caption);
   return {
@@ -34,4 +36,9 @@ export function parseSticker(sticker: string | null | undefined): ParsedSticker 
     text: cap?.text ?? (caption ? caption.replace(/-/g, ' ') : ''),
     extra: cap?.extra ?? '💕',
   };
+}
+
+/** The animal of whoever sent a hug, or null when this isn't a hug. */
+export function hugFrom(sticker: string | null | undefined): string | null {
+  return sticker?.startsWith('hug:') ? sticker.slice(4) : null;
 }

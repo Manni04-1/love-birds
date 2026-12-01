@@ -138,13 +138,15 @@ export default function Memories() {
     if (!coupleId || !userId0) return;
     const [daily, chat] = await Promise.all([
       supabase.rpc('get_daily_photos', { p_from: '2000-01-01', p_to: toISODate(today()) }),
-      supabase.from('messages').select('id, image_path, created_at, sender_id').eq('couple_id', coupleId).not('image_path', 'is', null).order('created_at', { ascending: false }).limit(300),
+      supabase.from('messages').select('*').eq('couple_id', coupleId).not('image_path', 'is', null).is('unsent_at', null).order('created_at', { ascending: false }).limit(300),
     ]);
     const out: AlbumPhoto[] = [];
     for (const p of (daily.data ?? []) as { day: string; user_id: string; photo_path: string | null; caption: string | null }[]) {
       if (p.photo_path) out.push({ key: `d-${p.day}-${p.user_id}`, path: p.photo_path, caption: p.caption, day: p.day, source: 'daily', note: `Photo of the day · ${shortDate(p.day)}` });
     }
-    for (const m of (chat.data ?? []) as { id: string; image_path: string; created_at: string }[]) {
+    for (const m of (chat.data ?? []) as { id: string; image_path: string; created_at: string; sender_id: string; secret?: boolean | null; revealed_at?: string | null }[]) {
+      // A secret photo your partner sent stays out of the album until you've scratched it off in the chat.
+      if (m.secret && !m.revealed_at && m.sender_id !== userId0) continue;
       const day = toISODate(new Date(m.created_at));
       out.push({ key: `c-${m.id}`, path: m.image_path, caption: null, day, source: 'chat', note: `From your chat · ${shortDate(day)}` });
     }

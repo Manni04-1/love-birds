@@ -20,7 +20,7 @@ type Tab = 'search' | 'saved';
 
 const clock = () => Date.now();
 const sentAt = (m: Message) => m.deliver_at ?? m.created_at;
-const COLUMNS = 'id, sender_id, body, image_path, sticker, audio_path, hearted, created_at, deliver_at, unsent_at';
+const COLUMNS = 'id, sender_id, body, image_path, sticker, audio_path, hearted, created_at, deliver_at, unsent_at, secret, revealed_at';
 
 /** "Today at 9:40 PM" or "3 Nov 2026 at 9:40 PM". */
 function when(m: Message) {
@@ -63,6 +63,9 @@ function Highlighted({ text, term }: { text: string; term: string }) {
   );
 }
 
+/** A secret your partner sent that you haven't scratched off in the chat yet: search doesn't give it away. */
+const secretFor = (m: Message, me: string | undefined) => !!m.secret && !m.revealed_at && m.sender_id !== me;
+
 /** Search your chat, and see every message either of you hearted. */
 export default function ChatSearch() {
   const c = useColors();
@@ -90,8 +93,8 @@ export default function ChatSearch() {
       .order('created_at', { ascending: false })
       .limit(300);
     if (err) setError(friendlyError(err));
-    setSaved(((data ?? []) as Message[]).filter((m) => !m.deliver_at || new Date(m.deliver_at).getTime() <= clock()));
-  }, [coupleId]);
+    setSaved(((data ?? []) as Message[]).filter((m) => (!m.deliver_at || new Date(m.deliver_at).getTime() <= clock()) && !secretFor(m, userId)));
+  }, [coupleId, userId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -118,10 +121,10 @@ export default function ChatSearch() {
       if (err) return setError(friendlyError(err));
       setError('');
       setSearched(q);
-      setResults(((data ?? []) as Message[]).filter((m) => !m.deliver_at || new Date(m.deliver_at).getTime() <= clock()));
+      setResults(((data ?? []) as Message[]).filter((m) => (!m.deliver_at || new Date(m.deliver_at).getTime() <= clock()) && !secretFor(m, userId)));
     }, 300);
     return () => clearTimeout(timer);
-  }, [term, coupleId]);
+  }, [term, coupleId, userId]);
 
   if (!ctx || !userId) return null;
   const { partner } = ctx;

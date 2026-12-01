@@ -11,6 +11,7 @@ import { ThemeBackdrop } from '@/components/backdrop';
 import { useReducedMotion } from '@/components/hero';
 import { Composer, type ComposerHandle } from '@/components/composer';
 import { firstLink, LinkedText, LinkPreview } from '@/components/links';
+import { BigEmoji, HugBadge, HugScene, isTone, Scratch, toneText, ToneIn, TONES, type HugPlay, type Tone } from '@/components/chat-fun';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
 import { EFFECTS, effectEmoji, isEffect, MessageEffect, type Effect } from '@/components/message-effect';
 import { PartnerCard } from '@/components/partner-card';
@@ -19,12 +20,14 @@ import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { StickerArt, StickerPicker } from '@/components/sticker';
 import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
+import { ThumbKiss } from '@/components/thumb-kiss';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { TypingCritter } from '@/components/typing-critter';
 import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
 import { levelInfo } from '@/content/games';
-import { parseSticker } from '@/content/stickers';
+import { hugFrom, parseSticker } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
+import { burstFor, onlyEmoji } from '@/lib/emoji';
 import { whileAway } from '@/lib/lock';
 import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
 import { MAX_PHOTOS, pickPhotos, uploadPhoto, type DraftPhoto } from '@/lib/photos';
@@ -46,9 +49,13 @@ const now = () => Date.now();
 const waiting = (m: Message) => !!m.deliver_at && new Date(m.deliver_at).getTime() > now();
 /** You can change or unsend your message for 15 minutes, or any time before a scheduled one goes. */
 const changeable = (m: Message) => !m.unsent_at && (waiting(m) || now() - new Date(sentAt(m)).getTime() < EDIT_WINDOW);
-const snippet = (m: Message | undefined) => {
+/** A secret your partner sent that you haven't scratched off yet. */
+const covered = (m: Message, me: string | undefined) => !!m.secret && !m.revealed_at && !m.unsent_at && m.sender_id !== me;
+const snippet = (m: Message | undefined, me: string | undefined) => {
   if (!m) return 'A message';
   if (m.unsent_at) return 'Unsent message';
+  if (covered(m, me)) return m.image_path ? '🙈 Secret photo' : '🙈 Secret message';
+  if (hugFrom(m.sticker)) return '🤗 Hug';
   if (m.body) return isTalkLevel(m.talk_card) ? `${levelInfo(m.talk_card).emoji} ${m.body}` : m.body;
   const sticker = parseSticker(m.sticker);
   if (sticker) return `${sticker.emoji} Sticker: ${sticker.text}`;
@@ -61,6 +68,9 @@ const sortPins = (list: Message[]) => [...list].sort((a, b) => (b.pinned_at ?? '
 /** A photo of the day you're answering in chat. */
 type PhotoQuote = { path: string; day: string };
 
+/** How a message goes: loud or whispered, or as a secret to scratch off. */
+type How = { tone?: Tone; secret?: boolean };
+
 function sortMessages(list: Message[]) {
   return [...list].sort((a, b) => sentAt(b).localeCompare(sentAt(a)));
 }
@@ -68,8 +78,8 @@ function sortMessages(list: Message[]) {
 /** Photos sent one after another within this long show together as one album. */
 const ALBUM_GAP = 2 * 60 * 1000;
 
-/** A photo that can sit in an album: not a reply, not unsent and not waiting to be sent. */
-const albumable = (m: Message) => !!m.image_path && !m.unsent_at && !m.reply_to && !m.quote_photo && !m.sticker && !m.audio_path && !waiting(m);
+/** A photo that can sit in an album: not a reply, not a secret, not unsent and not waiting to be sent. */
+const albumable = (m: Message) => !!m.image_path && !m.unsent_at && !m.reply_to && !m.quote_photo && !m.sticker && !m.audio_path && !m.secret && !waiting(m);
 
 /** One row of the chat: a message, or an album of photos (oldest first) shown at its newest photo `m`. */
 type ChatRow = { key: string; m: Message; album: Message[] | null };
@@ -250,6 +260,32 @@ function lookBackDays(): { label: string; day: Date }[] {
 
 const LOOK_BACK_HIDDEN = 'chat-look-back-hidden';
 
+/** A way to send a message, in the sheet that holding Send opens. */
+function ExtraTile({ emoji, label, says, hint, wide, onPress }: { emoji: string; label: string; says: string; hint: string; wide: boolean; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={says}
+      accessibilityHint={hint}
+      style={({ pressed }) => ({
+        flexGrow: 1,
+        flexBasis: wide ? '45%' : '30%',
+        alignItems: 'center',
+        gap: 4,
+        paddingVertical: space.md,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: c.line,
+        backgroundColor: pressed ? c.accentSoft : c.surface,
+      })}>
+      <T style={{ fontSize: 32, lineHeight: 40 }}>{emoji}</T>
+      <T variant="strong">{label}</T>
+    </Pressable>
+  );
+}
+
 function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin' | 'bell'; label: string; danger?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
@@ -283,7 +319,7 @@ export default function Chat() {
   const [pins, setPins] = useState<Message[]>([]);
   // Which pin the banner shows. Tapping it shows that message, then moves on to the next pin.
   const [pinAt, setPinAt] = useState(0);
-  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string }>();
+  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; thumb?: string }>();
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<Message | null>(null);
   const [scheduling, setScheduling] = useState(false);
@@ -318,6 +354,12 @@ export default function Chat() {
   const [reminders, setReminders] = useState<Set<string>>(new Set());
   const [remindFor, setRemindFor] = useState<Message | null>(null);
   const [note, setNote] = useState('');
+  // A hug playing across the screen, thumb kiss, and whether picked photos go as secrets.
+  const [hugPlay, setHugPlay] = useState<HugPlay | null>(null);
+  const hugAt = useRef(0);
+  const [thumbOpen, setThumbOpen] = useState(false);
+  const [seenThumb, setSeenThumb] = useState<string | null>(null);
+  const [secretPhotos, setSecretPhotos] = useState(false);
   // A message from a week, a month, six months or a year ago today.
   const [lookBack, setLookBack] = useState<{ label: string; m: Message } | null>(null);
   const lookBackDay = useRef('');
@@ -333,6 +375,30 @@ export default function Chat() {
   const composer = useRef<ComposerHandle>(null);
   const voice = useVoicePlayback();
   const { current: playingId, loading: loadingId, failed: failedId, pause: pauseVoice } = voice;
+
+  const { floatHere } = room;
+  /** What a message says in one line. A secret you haven't scratched off yet stays a secret. */
+  const say = (m: Message | undefined) => snippet(m, userId);
+
+  // A hug across the screen: whoever sent it runs in from the left.
+  const myAnimal = ctx?.profile.animal;
+  const theirAnimal = ctx?.partner.animal;
+  const theirName = ctx?.partner.name ?? '';
+  const playHug = useCallback(
+    (from: string | null | undefined, mine: boolean) =>
+      setHugPlay({
+        from: from ?? (mine ? myAnimal : theirAnimal),
+        to: mine ? theirAnimal : myAnimal,
+        caption: mine ? `You sent ${theirName} a hug` : `${theirName} sent you a hug`,
+        key: Date.now(),
+      }),
+    [myAnimal, theirAnimal, theirName],
+  );
+  // For the live updates, which shouldn't reconnect each time this changes.
+  const playHugLive = useRef(playHug);
+  useEffect(() => {
+    playHugLive.current = playHug;
+  });
 
   const markRead = useCallback(async () => {
     if (!coupleId || !userId) return;
@@ -367,6 +433,16 @@ export default function Chat() {
     if (askedMsg) router.setParams({ msg: undefined });
   }, [askedMsg]);
 
+  // "Let them know" on a thumb kiss, and the note at the top of the app, open it here.
+  const askedThumb = params.thumb ?? null;
+  if (askedThumb !== seenThumb) {
+    setSeenThumb(askedThumb);
+    if (askedThumb) setThumbOpen(true);
+  }
+  useEffect(() => {
+    if (askedThumb) router.setParams({ thumb: undefined });
+  }, [askedThumb]);
+
   useEffect(() => {
     messagesRef.current = messages;
   });
@@ -394,13 +470,14 @@ export default function Chat() {
         .order('created_at')
         .limit(80);
       if (err) return;
-      const list = (data ?? []) as Message[];
+      // A secret you never scratched off stays one.
+      const list = ((data ?? []) as Message[]).filter((m) => !covered(m, userId));
       // A photo if there was one, otherwise the longest message.
       const best = list.find((m) => m.image_path) ?? [...list].filter((m) => (m.body ?? '').length >= 8).sort((a, b) => (b.body ?? '').length - (a.body ?? '').length)[0];
       if (best) return setLookBack({ label, m: best });
     }
     setLookBack(null);
-  }, [coupleId]);
+  }, [coupleId, userId]);
 
   const load = useCallback(async () => {
     if (!coupleId) return;
@@ -426,6 +503,18 @@ export default function Chat() {
       played.current.add(fresh1.id);
       setTimeout(() => playEffect(fresh1.effect), 400);
     }
+    // So does a hug, and an emoji sent on its own that you haven't seen yet bursts up the screen.
+    const hug = loaded.find((m) => m.sender_id !== userId && !m.read_at && !m.unsent_at && hugFrom(m.sticker) && !played.current.has(m.id));
+    if (hug) {
+      played.current.add(hug.id);
+      setTimeout(() => playHug(hugFrom(hug.sticker), false), 500);
+    }
+    const newest = loaded[0];
+    const burst = newest && newest.sender_id !== userId && !newest.read_at && !newest.unsent_at && !newest.secret && !played.current.has(newest.id) ? burstFor(newest.body) : null;
+    if (burst) {
+      played.current.add(newest.id);
+      setTimeout(() => floatHere(burst), 300);
+    }
     const map = new Map<string, Reaction[]>();
     for (const r of (reacts.data ?? []) as Reaction[]) map.set(r.message_id, [...(map.get(r.message_id) ?? []), r]);
     setReactions(map);
@@ -433,7 +522,7 @@ export default function Chat() {
     // A reply can quote a message from before the ones loaded. Fetch those so the quote still shows what it answers.
     const quoted = await fetchQuoted(coupleId, loaded, fresh);
     if (quoted.length) setFarQuotes((prev) => new Map([...prev, ...quoted.map((m) => [m.id, m] as const)]));
-  }, [coupleId, userId, playEffect]);
+  }, [coupleId, userId, playEffect, playHug, floatHere]);
 
   useFocusEffect(
     useCallback(() => {
@@ -474,6 +563,10 @@ export default function Chat() {
           played.current.add(m.id);
           playEffect(m.effect);
         }
+        if (focused.current && m.sender_id !== userId && hugFrom(m.sticker) && !played.current.has(m.id)) {
+          played.current.add(m.id);
+          playHugLive.current(hugFrom(m.sticker), false);
+        }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `couple_id=eq.${coupleId}` }, (payload) => {
         const m = payload.new as Message;
@@ -510,7 +603,7 @@ export default function Chat() {
     () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders }),
     [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders],
   );
-  const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at).map(viewerPhoto), [messages]);
+  const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at && !covered(m, userId)).map(viewerPhoto), [messages, userId]);
 
   // Shows the message a reminder opened the chat for, once the chat has loaded.
   const hasMessages = messages.length > 0;
@@ -536,13 +629,19 @@ export default function Chat() {
     setPhotoQuote(null);
   }
 
-  async function send(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect) {
+  async function send(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect, how?: How) {
     setError('');
     const row = { couple_id: couple.id, body, image_path: imagePath, ...answers(), deliver_at: deliverAt?.toISOString() ?? null };
-    const withEffect: typeof row & { effect?: Effect } = effect ? { ...row, effect } : row;
-    let { data, error: err } = await supabase.from('messages').insert(withEffect).select().single();
-    // Before chat-effects.sql has run there's nowhere to keep the effect: send the message without it.
-    if (err && effect && /effect/i.test(err.message)) {
+    const fancy: typeof row & { effect?: Effect; tone?: Tone; secret?: boolean } = {
+      ...row,
+      ...(effect ? { effect } : {}),
+      ...(how?.tone ? { tone: how.tone } : {}),
+      ...(how?.secret ? { secret: true } : {}),
+    };
+    let { data, error: err } = await supabase.from('messages').insert(fancy).select().single();
+    // Before the database knows about effects or loud and whisper, send the message plainly. A secret
+    // never goes plainly: it waits until it can go as a secret.
+    if (err && (effect || how?.tone) && !how?.secret && /effect|tone/i.test(err.message)) {
       ({ data, error: err } = await supabase.from('messages').insert(row).select().single());
       effect = undefined;
     }
@@ -562,7 +661,7 @@ export default function Chat() {
     setUnseen(0);
   }
 
-  async function sendText(deliverAt?: Date, effect?: Effect) {
+  async function sendText(deliverAt?: Date, effect?: Effect, how?: How) {
     const body = (composer.current?.getText() ?? '').trim();
     if (drafts.length && !editing) return sendPhotos(body);
     if (!body || sending) return;
@@ -579,7 +678,10 @@ export default function Chat() {
         composer.current?.setText(stash.current);
         stash.current = '';
       } else {
-        await send(body, null, deliverAt, effect);
+        await send(body, null, deliverAt, effect, how);
+        // An emoji on its own bursts up both screens (hearts, kisses, laughs and more), unless it's a secret.
+        const burst = deliverAt || how?.secret ? null : burstFor(body);
+        if (burst) room.sendHearts(burst);
       }
     } catch (e) {
       composer.current?.setText(body);
@@ -602,7 +704,7 @@ export default function Chat() {
     try {
       for (const photo of queue) {
         const path = await uploadPhoto(couple.id, photo);
-        await send(sent === 0 && caption ? caption : null, path);
+        await send(sent === 0 && caption ? caption : null, path, undefined, undefined, secretPhotos ? { secret: true } : undefined);
         sent++;
         setDrafts((prev) => prev.filter((d) => d.id !== photo.id));
         setPhotoProgress({ done: sent, total: queue.length });
@@ -614,6 +716,7 @@ export default function Chat() {
     } finally {
       setSending(false);
       setPhotoProgress(null);
+      if (sent === queue.length) setSecretPhotos(false);
     }
   }
 
@@ -637,6 +740,37 @@ export default function Chat() {
     clearAnswer();
     setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
     toNewest();
+  }
+
+  /** Tapping their animal sends a hug: yours runs over and hugs theirs, on both phones. */
+  async function sendHug() {
+    if (now() - hugAt.current < 2500) return;
+    hugAt.current = now();
+    setError('');
+    playHug(profile.animal, true);
+    const { data, error: err } = await supabase
+      .from('messages')
+      .insert({ couple_id: couple.id, sticker: `hug:${profile.animal ?? 'love-bird'}` })
+      .select()
+      .single();
+    if (err) return setError(friendlyError(err));
+    played.current.add(data.id);
+    setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
+    toNewest();
+  }
+
+  /** Scratching off a secret: it shows for good, and your partner sees you've opened it. */
+  async function revealSecret(m: Message) {
+    const at = new Date().toISOString();
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, revealed_at: at } : x)));
+    const { error: err } = await supabase.rpc('reveal_message', { p_id: m.id });
+    if (err) setError(friendlyError(err));
+  }
+
+  /** Sends your partner a notification that you're waiting on a thumb kiss. */
+  async function callForThumb() {
+    const { error: err } = await supabase.rpc('call_for_thumb_kiss');
+    return !err;
   }
 
   async function startVoice() {
@@ -702,7 +836,10 @@ export default function Chat() {
       : isEffect(m.effect) && !m.unsent_at
         ? // One tap on a message sent with an effect plays it again.
           setTimeout(() => playEffect(m.effect), 300)
-        : null;
+        : hugFrom(m.sticker) && !m.unsent_at
+          ? // And one tap on a hug hugs again.
+            setTimeout(() => playHug(hugFrom(m.sticker), m.sender_id === userId), 300)
+          : null;
     lastTap.current = { id: m.id, at, timer };
   }
 
@@ -835,7 +972,7 @@ export default function Chat() {
   async function remind(m: Message, at: Date) {
     setRemindFor(null);
     const who = m.sender_id === userId ? 'You' : partner.name;
-    const body = profile.private_notifications ? 'A message you asked to be reminded about' : `${who}: ${snippet(m)}`;
+    const body = profile.private_notifications ? 'A message you asked to be reminded about' : `${who}: ${say(m)}`;
     const problem = await remindAboutMessage(m.id, at, '🔔 Reminder', body).catch(() => 'Couldn\'t set the reminder. Try again.');
     if (problem) return setError(problem);
     setReminders((prev) => new Set([...prev, m.id]));
@@ -905,17 +1042,31 @@ export default function Chat() {
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page }}>
       <ThemeBackdrop />
       <Row style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: c.line }}>
+        {/* Their animal sends a hug; their name opens their card. */}
+        <Pressable
+          onPress={sendHug}
+          accessibilityRole="button"
+          accessibilityLabel={`Send ${partner.name} a hug`}
+          accessibilityHint="Your animal runs over and hugs theirs, on both phones"
+          hitSlop={6}
+          style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.9 : 1 }] })}>
+          <Avatar name={partner.name} partner size={40} />
+          {room.partnerOnline && (
+            <View style={{ position: 'absolute', right: 1, bottom: 1, width: 12, height: 12, borderRadius: 6, backgroundColor: '#2BB673', borderWidth: 2, borderColor: c.page }} />
+          )}
+          <View
+            pointerEvents="none"
+            style={{ position: 'absolute', right: -5, top: -4, width: 20, height: 20, borderRadius: 10, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}>
+            <T style={{ fontSize: 11, lineHeight: 14 }} allowFontScaling={false}>
+              🤗
+            </T>
+          </View>
+        </Pressable>
         <Pressable
           onPress={() => setCardOpen(true)}
           accessibilityRole="button"
           accessibilityLabel={`Open ${partner.name}'s profile`}
           style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, opacity: pressed ? 0.75 : 1 })}>
-          <View>
-            <Avatar name={partner.name} partner size={40} />
-            {room.partnerOnline && (
-              <View style={{ position: 'absolute', right: 1, bottom: 1, width: 12, height: 12, borderRadius: 6, backgroundColor: '#2BB673', borderWidth: 2, borderColor: c.page }} />
-            )}
-          </View>
           <View style={{ flex: 1 }}>
             <T variant="strong" style={{ fontSize: 18 }}>
               {partner.name}
@@ -925,6 +1076,9 @@ export default function Chat() {
             </T>
           </View>
         </Pressable>
+        <IconButton label={`Thumb kiss with ${partner.name}`} onPress={() => setThumbOpen(true)}>
+          <Glyph name="fingerprint" color={c.ink} />
+        </IconButton>
         <IconButton label="Search and saved messages" onPress={() => router.push('/chat-search')}>
           <Glyph name="search" color={c.ink} />
         </IconButton>
@@ -958,7 +1112,7 @@ export default function Chat() {
         <Pressable
           onPress={openPin}
           accessibilityRole="button"
-          accessibilityLabel={`Pinned: ${snippet(pins[pinAt % pins.length])}`}
+          accessibilityLabel={`Pinned: ${say(pins[pinAt % pins.length])}`}
           accessibilityHint={pins.length > 1 ? 'Shows this message. Tap again for the next pin.' : 'Shows this message'}
           style={({ pressed }) => ({
             flexDirection: 'row',
@@ -978,10 +1132,10 @@ export default function Chat() {
               {pins.length > 1 ? `Pinned · ${(pinAt % pins.length) + 1} of ${pins.length}` : 'Pinned'}
             </T>
             <T variant="small" numberOfLines={1}>
-              {snippet(pins[pinAt % pins.length])}
+              {say(pins[pinAt % pins.length])}
             </T>
           </View>
-          {pins[pinAt % pins.length]?.image_path ? (
+          {pins[pinAt % pins.length]?.image_path && !covered(pins[pinAt % pins.length], userId) ? (
             <Photo path={pins[pinAt % pins.length].image_path!} label="The pinned photo" style={{ width: 34, height: 34, borderRadius: 6 }} />
           ) : null}
         </Pressable>
@@ -991,7 +1145,7 @@ export default function Chat() {
           <Pressable
             onPress={() => reveal(lookBack.m)}
             accessibilityRole="button"
-            accessibilityLabel={`${lookBack.label}: ${lookBack.m.sender_id === userId ? 'you' : partner.name} said ${snippet(lookBack.m)}`}
+            accessibilityLabel={`${lookBack.label}: ${lookBack.m.sender_id === userId ? 'you' : partner.name} said ${say(lookBack.m)}`}
             accessibilityHint="Shows it in the chat"
             style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.md, paddingVertical: space.sm, opacity: pressed ? 0.75 : 1 })}>
             <T style={{ fontSize: 20, lineHeight: 26 }}>🕰️</T>
@@ -1000,7 +1154,7 @@ export default function Chat() {
                 {lookBack.label}
               </T>
               <T variant="small" numberOfLines={1}>
-                {lookBack.m.sender_id === userId ? 'You' : partner.name}: {snippet(lookBack.m)}
+                {lookBack.m.sender_id === userId ? 'You' : partner.name}: {say(lookBack.m)}
               </T>
             </View>
             {lookBack.m.image_path ? <Photo path={lookBack.m.image_path} label="The photo from then" style={{ width: 34, height: 34, borderRadius: 6 }} /> : null}
@@ -1061,7 +1215,7 @@ export default function Chat() {
                 </View>
               ) : (
                 <T variant="fine" style={{ textAlign: 'center', marginBottom: space.md }}>
-                  Double tap a message to send a heart. Hold it for more. Swipe right to reply.
+                  Double tap a message to send a heart. Hold it for more. Swipe right to reply. Tap {partner.name}’s animal at the top to send a hug.
                 </T>
               )
             }
@@ -1076,17 +1230,25 @@ export default function Chat() {
               const caption = album ? album[0].body : m.body;
               const mine = m.sender_id === userId;
               const unsent = !!m.unsent_at;
-              const isSticker = !!m.sticker && !unsent;
+              const hidden = covered(m, userId);
+              const hug = unsent ? null : hugFrom(m.sticker);
+              const isSticker = !!m.sticker && !unsent && !hug;
               // A talk deck card draws its own card instead of a bubble.
               const talk = !unsent && isTalkLevel(m.talk_card) ? m.talk_card : null;
-              const link = !m.unsent_at && !album && !talk ? firstLink(caption) : null;
-              const look = unsent || isSticker || talk ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
-              const onAccent = mine && !unsent && !isSticker && !talk;
+              // One to three emoji on their own show big, with no bubble.
+              const big = !unsent && !talk && !album && !hidden && !m.image_path && !m.reply_to && !m.quote_photo ? onlyEmoji(m.body).length : 0;
+              const tone = !unsent && !talk && !big && isTone(m.tone) ? m.tone : null;
+              // Just sent, or just arrived and not read yet: loud ones shake, whispers fade in, emoji bounce.
+              const fresh = !unsent && ((!mine && !m.read_at) || now() - new Date(sentAt(m)).getTime() < 15_000);
+              const bare = isSticker || !!talk || !!big || !!hug;
+              const link = !m.unsent_at && !album && !talk && !big ? firstLink(caption) : null;
+              const look = unsent || bare ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
+              const onAccent = mine && !unsent && !bare;
               const textColor = look ? bubbleInk(look, dark).text : onAccent ? c.onAccent : c.ink;
               const fineColor = look ? bubbleInk(look, dark).fine : onAccent ? c.onAccent : c.muted;
               const quoted = m.reply_to ? (byId.get(m.reply_to) ?? farQuotes.get(m.reply_to)) : undefined;
               const quotedWho = quoted ? (quoted.sender_id === userId ? 'You' : partner.name) : null;
-              const quotedPhoto = quoted && !quoted.unsent_at ? quoted.image_path : null;
+              const quotedPhoto = quoted && !quoted.unsent_at && !covered(quoted, userId) ? quoted.image_path : null;
               // A quoted photo always opens. Anything else can be scrolled to while it's in the list.
               const canOpenQuote = !!quoted && !quoted.unsent_at && (!!quotedPhoto || byId.has(quoted.id));
               const content = unsent ? (
@@ -1102,7 +1264,7 @@ export default function Chat() {
                       delayLongPress={350}
                       disabled={!canOpenQuote}
                       accessibilityRole={canOpenQuote ? 'button' : undefined}
-                      accessibilityLabel={`In reply to ${quotedWho ?? 'a message'}: ${snippet(quoted)}`}
+                      accessibilityLabel={`In reply to ${quotedWho ?? 'a message'}: ${say(quoted)}`}
                       accessibilityHint={canOpenQuote ? (quotedPhoto ? 'Opens the photo' : 'Shows that message') : undefined}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
@@ -1126,7 +1288,7 @@ export default function Chat() {
                           </T>
                         ) : null}
                         <T variant="small" color={textColor} numberOfLines={2}>
-                          {snippet(quoted)}
+                          {say(quoted)}
                         </T>
                       </View>
                       {quotedPhoto ? <Photo path={quotedPhoto} label="The photo this replies to" style={{ width: 44, height: 44, borderRadius: 6 }} /> : null}
@@ -1176,11 +1338,18 @@ export default function Chat() {
                       <StickerArt sticker={m.sticker!} />
                     </View>
                   )}
+                  {hug ? <HugBadge from={hug} to={mine ? partner.animal : profile.animal} label={mine ? `You hugged ${partner.name}` : `${partner.name} hugged you`} /> : null}
                   {m.audio_path ? <VoiceNote voice={voice} id={m.id} path={m.audio_path} ms={m.audio_ms} ink={textColor} fine={fineColor} /> : null}
                   {talk ? (
                     <TalkCardBubble level={talk} text={m.body ?? ''} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
+                  ) : big ? (
+                    <BigEmoji text={m.body ?? ''} count={big} fresh={fresh} />
                   ) : caption ? (
-                    <LinkedText text={caption} color={textColor} style={{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }} />
+                    <LinkedText
+                      text={caption}
+                      color={textColor}
+                      style={[{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }, tone ? toneText(tone) : null]}
+                    />
                   ) : null}
                   {link ? <LinkPreview url={link} ink={textColor} fine={fineColor} /> : null}
                 </>
@@ -1192,6 +1361,49 @@ export default function Chat() {
               const hearted = members.filter((x) => x.hearted);
               const list = members.flatMap((x) => (reactions.get(x.id) ?? []).map((r) => ({ r, on: x })));
               const pending = waiting(m);
+              // A secret from your partner sits under a foil until you scratch it off.
+              const shown = hidden ? (
+                <Scratch label={`A secret ${m.image_path ? 'photo' : 'message'} from ${partner.name}`} onReveal={() => revealSecret(m)}>
+                  <View style={{ minWidth: 190, minHeight: 64, justifyContent: 'center' }}>{content}</View>
+                </Scratch>
+              ) : (
+                content
+              );
+              const bubble = (
+                <Pressable
+                  onPress={() => tap(m)}
+                  onLongPress={() => !unsent && setMenu(m)}
+                  delayLongPress={350}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    album
+                      ? `${album.length} photos${caption ? `: ${caption}` : ''}. Hold for more.`
+                      : `${tone === 'loud' ? 'Said loud: ' : tone === 'whisper' ? 'Whispered: ' : ''}${say(m)}. Double tap to ${m.hearted ? 'remove the heart' : 'send a heart'}. Hold for more.`
+                  }
+                  style={
+                    look || bare
+                      ? undefined
+                      : {
+                          backgroundColor: unsent ? 'transparent' : mine ? c.accent : c.surface,
+                          borderColor: unsent ? c.line : mine ? c.accent : c.line,
+                          borderStyle: unsent ? 'dashed' : 'solid',
+                          borderWidth: 1,
+                          borderRadius: radius.lg,
+                          borderBottomRightRadius: mine ? 6 : radius.lg,
+                          borderBottomLeftRadius: mine ? radius.lg : 6,
+                          padding: m.image_path ? 4 : 0,
+                          overflow: 'hidden',
+                        }
+                  }>
+                  {look ? (
+                    <LoveBubble look={look} mine={mine}>
+                      <View style={{ padding: m.image_path ? 4 : 0 }}>{shown}</View>
+                    </LoveBubble>
+                  ) : (
+                    shown
+                  )}
+                </Pressable>
+              );
               return (
                 <View style={{ gap: 2 }}>
                   {newDay && (
@@ -1208,39 +1420,13 @@ export default function Chat() {
                     )}
                     <SwipeToReply onReply={() => !unsent && startReply(m)}>
                       <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending ? 0.7 : 1 }}>
-                        <Pressable
-                          onPress={() => tap(m)}
-                          onLongPress={() => !unsent && setMenu(m)}
-                          delayLongPress={350}
-                          accessibilityRole="button"
-                          accessibilityLabel={
-                            album
-                              ? `${album.length} photos${caption ? `: ${caption}` : ''}. Hold for more.`
-                              : `${snippet(m)}. Double tap to ${m.hearted ? 'remove the heart' : 'send a heart'}. Hold for more.`
-                          }
-                          style={
-                            look || isSticker || talk
-                              ? undefined
-                              : {
-                                  backgroundColor: unsent ? 'transparent' : mine ? c.accent : c.surface,
-                                  borderColor: unsent ? c.line : mine ? c.accent : c.line,
-                                  borderStyle: unsent ? 'dashed' : 'solid',
-                                  borderWidth: 1,
-                                  borderRadius: radius.lg,
-                                  borderBottomRightRadius: mine ? 6 : radius.lg,
-                                  borderBottomLeftRadius: mine ? radius.lg : 6,
-                                  padding: m.image_path ? 4 : 0,
-                                  overflow: 'hidden',
-                                }
-                          }>
-                          {look ? (
-                            <LoveBubble look={look} mine={mine}>
-                              <View style={{ padding: m.image_path ? 4 : 0 }}>{content}</View>
-                            </LoveBubble>
-                          ) : (
-                            content
-                          )}
-                        </Pressable>
+                        {tone ? (
+                          <ToneIn tone={tone} fresh={fresh}>
+                            {bubble}
+                          </ToneIn>
+                        ) : (
+                          bubble
+                        )}
                         {(hearted.length > 0 || list.length > 0) && (
                           <Row gap={4} style={{ marginTop: -8, marginHorizontal: 8 }}>
                             {hearted.map((x) => (
@@ -1264,6 +1450,7 @@ export default function Chat() {
                           {members.some((x) => x.edited_at) && !unsent ? ' · edited' : ''}
                           {members.some((x) => x.pinned_at) && !unsent ? ' · 📌' : ''}
                           {isEffect(m.effect) && !unsent ? ` · ${effectEmoji(m.effect)}` : ''}
+                          {m.secret && mine && !unsent ? (m.revealed_at ? ' · 🙈 Scratched' : ' · 🙈 Not scratched yet') : ''}
                           {members.some((x) => reminders.has(x.id)) ? ' · 🔔' : ''}
                           {mine && !pending && m.id === lastMineId ? (m.read_at ? ' · Seen' : ' · Sent') : ''}
                         </T>
@@ -1334,7 +1521,7 @@ export default function Chat() {
                     : `Replying to ${replyTo?.sender_id === userId ? 'yourself' : partner.name}`}
               </T>
               <T variant="small" numberOfLines={1}>
-                {!editing && photoQuote ? `📷 ${dayLabel(photoQuote.day)}` : snippet(editing ?? replyTo ?? undefined)}
+                {!editing && photoQuote ? `📷 ${dayLabel(photoQuote.day)}` : say(editing ?? replyTo ?? undefined)}
               </T>
             </View>
             {!editing && (photoQuote?.path ?? replyTo?.image_path) ? (
@@ -1366,11 +1553,34 @@ export default function Chat() {
           <>
             {drafts.length > 0 && !editing && (
               <View style={{ borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.surface2, paddingVertical: space.sm, gap: 6 }}>
-                <T variant="fine" style={{ paddingHorizontal: space.lg }}>
-                  {photoProgress
-                    ? `Sending ${Math.min(photoProgress.done + 1, photoProgress.total)} of ${photoProgress.total}…`
-                    : `${drafts.length === 1 ? '1 photo' : `${drafts.length} photos`} ready. Tap one to crop or rotate it.`}
-                </T>
+                <Row gap={space.sm} style={{ paddingHorizontal: space.lg }}>
+                  <T variant="fine" style={{ flex: 1 }}>
+                    {photoProgress
+                      ? `Sending ${Math.min(photoProgress.done + 1, photoProgress.total)} of ${photoProgress.total}…`
+                      : `${drafts.length === 1 ? '1 photo' : `${drafts.length} photos`} ready. Tap one to crop or rotate it.`}
+                  </T>
+                  {!sending && (
+                    <Pressable
+                      onPress={() => setSecretPhotos((v) => !v)}
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: secretPhotos }}
+                      accessibilityLabel="Send as a secret"
+                      accessibilityHint={`${partner.name} scratches it off to see it`}
+                      hitSlop={6}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: radius.pill,
+                        borderWidth: 1,
+                        borderColor: secretPhotos ? c.accent : c.line,
+                        backgroundColor: secretPhotos ? c.accent : c.surface,
+                      }}>
+                      <T variant="fine" color={secretPhotos ? c.onAccent : c.ink} style={{ fontWeight: '700' }}>
+                        {secretPhotos ? '🙈 Secret ✓' : '🙈 Secret'}
+                      </T>
+                    </Pressable>
+                  )}
+                </Row>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm }} keyboardShouldPersistTaps="handled">
                   {drafts.map((d, i) => (
                     <View key={d.id}>
@@ -1490,35 +1700,53 @@ export default function Chat() {
       </Sheet>
 
       <Sheet open={effectsOpen} onClose={() => setEffectsOpen(false)}>
-        <T variant="heading">Send with an effect</T>
+        <T variant="heading">Send it with something extra</T>
+        <T variant="eyebrow">How it lands</T>
+        <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+          {TONES.map((t) => (
+            <ExtraTile
+              key={t.key}
+              emoji={t.emoji}
+              label={t.label}
+              says={t.key === 'loud' ? 'Send it loud' : 'Send it as a whisper'}
+              hint={t.hint}
+              wide={false}
+              onPress={() => {
+                setEffectsOpen(false);
+                sendText(undefined, undefined, { tone: t.key });
+              }}
+            />
+          ))}
+          <ExtraTile
+            emoji="🙈"
+            label="Secret"
+            says="Send it as a secret"
+            hint={`Arrives covered, and ${partner.name} scratches it off to see it`}
+            wide={false}
+            onPress={() => {
+              setEffectsOpen(false);
+              sendText(undefined, undefined, { secret: true });
+            }}
+          />
+        </Row>
+        <T variant="eyebrow">Fill the screen</T>
         <T variant="small" muted>
           It fills the screen as your message lands, for you and for {partner.name}. Tap the message later to see it again.
         </T>
         <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
           {EFFECTS.map((e) => (
-            <Pressable
+            <ExtraTile
               key={e.key}
+              emoji={e.emoji}
+              label={e.label}
+              says={`Send it with ${e.label.toLowerCase()}`}
+              hint={e.hint}
+              wide
               onPress={() => {
                 setEffectsOpen(false);
                 sendText(undefined, e.key);
               }}
-              accessibilityRole="button"
-              accessibilityLabel={`Send with ${e.label.toLowerCase()}`}
-              accessibilityHint={e.hint}
-              style={({ pressed }) => ({
-                flexGrow: 1,
-                flexBasis: '45%',
-                alignItems: 'center',
-                gap: 4,
-                paddingVertical: space.md,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                borderColor: c.line,
-                backgroundColor: pressed ? c.accentSoft : c.surface,
-              })}>
-              <T style={{ fontSize: 32, lineHeight: 40 }}>{e.emoji}</T>
-              <T variant="strong">{e.label}</T>
-            </Pressable>
+            />
           ))}
         </Row>
       </Sheet>
@@ -1530,7 +1758,7 @@ export default function Chat() {
         </T>
         {remindFor && (
           <T variant="small" numberOfLines={2} style={{ fontStyle: 'italic' }}>
-            “{snippet(remindFor)}”
+            “{say(remindFor)}”
           </T>
         )}
         {remindOptions().map((o) => (
@@ -1551,6 +1779,8 @@ export default function Chat() {
         }}
       />
       <MessageEffect play={play} />
+      <HugScene play={hugPlay} />
+      <ThumbKiss open={thumbOpen} onClose={() => setThumbOpen(false)} name={partner.name} animal={partner.animal} myAnimal={profile.animal} onCall={callForThumb} />
     </SafeAreaView>
   );
 }
