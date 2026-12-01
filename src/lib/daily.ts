@@ -70,7 +70,7 @@ export async function saveMood(coupleId: string, userId: string, emoji: string, 
  * and counts how many you've each sent today.
  */
 export function useNudges(coupleId: string | undefined, userId: string | undefined, onPartnerTap?: () => void) {
-  const [counts, setCounts] = useState({ mine: 0, theirs: 0 });
+  const [counts, setCounts] = useState<{ mine: number; theirs: number; lastTheirs: string | null }>({ mine: 0, theirs: 0, lastTheirs: null });
   const onTap = useRef(onPartnerTap);
   useEffect(() => {
     onTap.current = onPartnerTap;
@@ -80,12 +80,13 @@ export function useNudges(coupleId: string | undefined, userId: string | undefin
     if (!coupleId || !userId) return;
     const { data } = await supabase
       .from('nudges')
-      .select('from_user')
+      .select('from_user, created_at')
       .eq('couple_id', coupleId)
       .gte('created_at', today().toISOString());
-    const rows = (data ?? []) as { from_user: string }[];
+    const rows = (data ?? []) as { from_user: string; created_at: string }[];
     const mine = rows.filter((r) => r.from_user === userId).length;
-    setCounts({ mine, theirs: rows.length - mine });
+    const lastTheirs = rows.filter((r) => r.from_user !== userId).reduce<string | null>((a, r) => (!a || r.created_at > a ? r.created_at : a), null);
+    setCounts({ mine, theirs: rows.length - mine, lastTheirs });
   }, [coupleId, userId]);
 
   useEffect(() => {
@@ -95,7 +96,7 @@ export function useNudges(coupleId: string | undefined, userId: string | undefin
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'nudges', filter: `couple_id=eq.${coupleId}` }, (payload) => {
         const from = (payload.new as { from_user?: string }).from_user;
         if (from && from !== userId) {
-          setCounts((n) => ({ ...n, theirs: n.theirs + 1 }));
+          setCounts((n) => ({ ...n, theirs: n.theirs + 1, lastTheirs: new Date().toISOString() }));
           onTap.current?.();
         }
       })
