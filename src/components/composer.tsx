@@ -40,7 +40,7 @@ export function Composer({
   onPhoto: () => void;
   onVoice: () => void;
   onTyping: () => void;
-  /** Holding Send picks an effect to send the message with. */
+  /** Holding Send picks how the message goes: loud, whispered, secret or with an effect. */
   onEffects: () => void;
 }) {
   const c = useColors();
@@ -153,7 +153,7 @@ export function Composer({
           accent
           onPress={onSend}
           onLongPress={typed && !editing && !hasPhotos ? onEffects : undefined}
-          hint={typed && !editing && !hasPhotos ? 'Hold to send it with hearts, confetti, kisses or stars' : undefined}>
+          hint={typed && !editing && !hasPhotos ? 'Hold to send it loud, whispered, as a secret, or with hearts, confetti, kisses or stars' : undefined}>
           <Glyph name={editing ? 'check' : 'send'} color={c.onAccent} />
         </IconButton>
       )}

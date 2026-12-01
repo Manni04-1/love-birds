@@ -3,7 +3,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 
 import { heartbeat } from './daily';
+import { BURSTS } from './emoji';
 import { supabase } from './supabase';
+
+/** Where your partner's thumb is on a thumb kiss: x and y from 0 to 1 across their screen. */
+export type ThumbTouch = { open: boolean; down: boolean; x: number; y: number };
 
 type Room = {
   /** Your partner has Love Birds open right now. */
@@ -20,15 +24,28 @@ type Room = {
   hearts: number;
   /** What floats with the latest burst: a reaction emoji, or null for hearts. */
   heartsEmoji: string | null;
+  /** Float hearts (or an emoji) up this screen only. */
+  floatHere: (emoji?: string) => void;
+  /** Your partner has thumb kiss open and is waiting for you. */
+  partnerThumb: boolean;
+  /** Tell your partner where your thumb is on a thumb kiss. */
+  sendThumb: (t: ThumbTouch) => void;
+  /** Hear where your partner's thumb is. Returns a function that stops listening. */
+  listenThumb: (cb: (t: ThumbTouch) => void) => () => void;
 };
 
 /** The chat reactions. Each one floats up both screens when you pick it. */
 export const REACTIONS = ['❤️', '😂', '😍', '🥺', '😮', '🔥', '👍'];
 
-/** Hearts float as heart shapes; any other reaction floats as itself. */
+/** Hearts float as heart shapes; any other reaction, or an emoji sent on its own, floats as itself. */
 function floatEmoji(emoji: unknown): string | null {
-  return typeof emoji === 'string' && emoji !== '❤️' && REACTIONS.includes(emoji) ? emoji : null;
+  return typeof emoji === 'string' && emoji !== '❤️' && (REACTIONS.includes(emoji) || BURSTS.includes(emoji)) ? emoji : null;
 }
+
+const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5);
+
+/** How long your partner counts as waiting on a thumb kiss after the last word from their phone. */
+const THUMB_QUIET = 7000;
 
 const RoomContext = createContext<Room>({
   partnerOnline: false,
@@ -38,6 +55,10 @@ const RoomContext = createContext<Room>({
   sendHearts: () => {},
   hearts: 0,
   heartsEmoji: null,
+  floatHere: () => {},
+  partnerThumb: false,
+  sendThumb: () => {},
+  listenThumb: () => () => {},
 });
 
 /**
@@ -53,11 +74,19 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
   const channel = useRef<RealtimeChannel | null>(null);
   const lastTyping = useRef(0);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [partnerThumb, setPartnerThumb] = useState(false);
+  const thumbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const thumbListeners = useRef(new Set<(t: ThumbTouch) => void>());
 
   useEffect(() => {
     if (!coupleId || !userId) return;
     const ch = supabase.channel(`room:${coupleId}`, { config: { presence: { key: userId }, broadcast: { self: false } } });
     channel.current = ch;
+    const clearThumb = () => {
+      if (thumbTimer.current) clearTimeout(thumbTimer.current);
+      thumbTimer.current = null;
+      setPartnerThumb(false);
+    };
     const clearTyping = () => {
       if (typingTimer.current) clearTimeout(typingTimer.current);
       typingTimer.current = null;
@@ -66,7 +95,10 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
     ch.on('presence', { event: 'sync' }, () => {
       const here = Object.keys(ch.presenceState()).some((k) => k !== userId);
       setPartnerOnline(here);
-      if (!here) clearTyping();
+      if (!here) {
+        clearTyping();
+        clearThumb();
+      }
     })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         if (payload?.from === userId) return;
@@ -81,6 +113,15 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
         setHearts((n) => n + 1);
         heartbeat();
       })
+      .on('broadcast', { event: 'thumb' }, ({ payload }) => {
+        if (!payload || payload.from === userId) return;
+        const t: ThumbTouch = { open: !!payload.open, down: !!payload.down && !!payload.open, x: unit(payload.x), y: unit(payload.y) };
+        thumbListeners.current.forEach((cb) => cb(t));
+        if (!t.open) return clearThumb();
+        setPartnerThumb(true);
+        if (thumbTimer.current) clearTimeout(thumbTimer.current);
+        thumbTimer.current = setTimeout(clearThumb, THUMB_QUIET);
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED' && AppState.currentState === 'active') ch.track({ at: Date.now() });
       });
@@ -92,6 +133,7 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
     return () => {
       sub.remove();
       clearTyping();
+      clearThumb();
       channel.current = null;
       supabase.removeChannel(ch);
     };
@@ -118,9 +160,29 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
     [userId],
   );
 
+  const floatHere = useCallback((emoji?: string) => {
+    setHeartsEmoji(floatEmoji(emoji));
+    setHearts((n) => n + 1);
+  }, []);
+
+  const sendThumb = useCallback(
+    (t: ThumbTouch) => {
+      channel.current?.send({ type: 'broadcast', event: 'thumb', payload: { from: userId, ...t } });
+    },
+    [userId],
+  );
+
+  const listenThumb = useCallback((cb: (t: ThumbTouch) => void) => {
+    const set = thumbListeners.current;
+    set.add(cb);
+    return () => {
+      set.delete(cb);
+    };
+  }, []);
+
   const value = useMemo(
-    () => ({ partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji }),
-    [partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji],
+    () => ({ partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji, floatHere, partnerThumb, sendThumb, listenThumb }),
+    [partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji, floatHere, partnerThumb, sendThumb, listenThumb],
   );
   return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
 }

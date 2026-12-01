@@ -91,6 +91,12 @@ export type Message = {
   effect?: string | null;
   /** A talk deck card sent into the chat: its deck (light, deep, flirty or erotic). The question is the body. */
   talk_card?: string | null;
+  /** Said loud (big and shaking) or whispered (small and fading in). */
+  tone?: string | null;
+  /** Arrives covered, and your partner scratches it off to see it. */
+  secret?: boolean | null;
+  /** When your partner scratched off a secret message. */
+  revealed_at?: string | null;
 };
 
 /** One person's reaction to a message. A null emoji means it was taken back. */

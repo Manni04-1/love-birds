@@ -5,7 +5,9 @@ import { View } from 'react-native';
 import { useAppLock } from '@/components/app-lock';
 import { FloatingHearts } from '@/components/floating-hearts';
 import { Oops } from '@/components/oops';
+import { ThumbCall } from '@/components/thumb-kiss';
 import { addDays, today } from '@/lib/dates';
+import { go } from '@/lib/go';
 import { useClearNotifications, useNotificationSetup, useNotificationTaps, useReminders } from '@/lib/notifications';
 import { RoomProvider, useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
@@ -18,13 +20,18 @@ import { useWidgetSync } from '@/widgets/sync';
 /** If a tab breaks, say so in place of the tabs and offer to try again, instead of the app closing. */
 export const ErrorBoundary = Oops;
 
-/** Hearts (or a reaction) your partner sends float up whichever tab you're on. */
+/**
+ * Hearts (or a reaction) your partner sends float up whichever tab you're on, and a note shows at the
+ * top when they're waiting for you on a thumb kiss.
+ */
 function Hearts({ children }: { children: ReactNode }) {
   const { hearts, heartsEmoji } = useRoom();
+  const ctx = useCouple();
   return (
     <View style={{ flex: 1 }}>
       {children}
       <FloatingHearts burst={hearts} emoji={heartsEmoji} />
+      {ctx && <ThumbCall name={ctx.partner.name} onJoin={() => go({ pathname: '/chat', params: { thumb: '1' } })} />}
     </View>
   );
 }
