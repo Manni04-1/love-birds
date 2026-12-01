@@ -248,7 +248,7 @@ export default function Home() {
       fresh: !!q.partner?.body,
       onPress: () => router.push('/question'),
     });
-  if (ci?.mine) ticks.push({ key: 'ci', emoji: '🌹', title: 'Rose ticks.push({ key: 'ci', emoji: '🌹', title: 'Rose, thorn, bud' thorn', status: checkinStatus, fresh: !!ci.partner?.rose, onPress: () => router.push('/checkin') });
+  if (ci?.mine) ticks.push({ key: 'ci', emoji: '🌹', title: 'Rose & thorn', status: checkinStatus, fresh: !!ci.partner?.rose, onPress: () => router.push('/checkin') });
   if (ph?.mine) ticks.push({ key: 'ph', emoji: '📸', title: 'Photo of the day', status: photoStatus, fresh: !!ph.partner?.photo_path, onPress: () => router.push('/photo-of-the-day') });
   if (gesture.done) ticks.push({ key: 'g', emoji: '💝', title: 'Sweet gesture', status: showGesture ? 'Tap to fold away' : 'Done. Lovely!', onPress: () => setShowGesture((v) => !v) });
 
