@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HeartShape, usePulse, useReducedMotion } from '@/components/hero';
 import { Photo } from '@/components/photo';
-import { Button, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
+import { Button, ErrorText, Field, Glyph, HoldContext, Row, T } from '@/components/ui';
 import { MOODS } from '@/content/moods';
 import { heartbeat, type Mood } from '@/lib/daily';
 import { friendlyError } from '@/lib/supabase';
@@ -348,9 +348,12 @@ export function TodayTile({
   children?: ReactNode;
 }) {
   const c = useColors();
+  const hold = useContext(HoldContext);
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={hold}
+      delayLongPress={hold ? 450 : undefined}
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${status}`}
       style={({ pressed }) => ({

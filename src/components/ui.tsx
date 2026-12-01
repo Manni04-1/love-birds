@@ -1,6 +1,6 @@
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
-import { Fragment, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -103,6 +103,9 @@ export function Hand({ size = 18, color, style, children, ...rest }: TextProps &
 
 /* Layout ----------------------------------------------------------------- */
 
+/** What holding a card does, for screens like Home where holding one lets you arrange them. */
+export const HoldContext = createContext<(() => void) | undefined>(undefined);
+
 export function Card({
   children,
   onPress,
@@ -117,6 +120,7 @@ export function Card({
   accessibilityLabel?: string;
 }) {
   const c = useColors();
+  const hold = useContext(HoldContext);
   const bg = tone === 'accent' ? c.accent : tone === 'soft' ? c.accentSoft : c.surface;
   const border = tone === 'plain' ? c.line : 'transparent';
   const base: ViewStyle = { backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: 6 };
@@ -124,6 +128,8 @@ export function Card({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={hold}
+      delayLongPress={hold ? 450 : undefined}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [base, style, pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }]}>
@@ -268,6 +274,7 @@ const GLYPHS = {
   rotate: { ios: 'rotate.right', android: 'rotate_right' },
   crop: { ios: 'crop', android: 'crop' },
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down' },
+  up: { ios: 'chevron.up', android: 'keyboard_arrow_up' },
 } as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
 
 export type GlyphName = keyof typeof GLYPHS;

@@ -31,9 +31,8 @@ export function homeSafeStatus(rows: HomeSafe[], userId: string, now: number) {
   };
 }
 
-/** "Let me know when you're home" and "I'm home safe", one tap each. */
-export function HomeSafeCard({ coupleId, userId, partnerName }: { coupleId: string; userId: string; partnerName: string }) {
-  const c = useColors();
+/** "Let me know when you're home" and "I'm home safe": where things stand, and one tap to send either. */
+export function useHomeSafe(coupleId: string, userId: string, partnerName: string) {
   const [rows, setRows] = useState<HomeSafe[]>([]);
   const [busy, setBusy] = useState<'ask' | 'safe' | null>(null);
   const [error, setError] = useState('');
@@ -63,6 +62,7 @@ export function HomeSafeCard({ coupleId, userId, partnerName }: { coupleId: stri
   async function send(kind: 'ask' | 'safe') {
     setBusy(kind);
     setError('');
+    setNote('');
     const { error: err } = await supabase.rpc('send_home_safe', { p_kind: kind });
     setBusy(null);
     if (err) return setError(friendlyError(err));
@@ -71,64 +71,42 @@ export function HomeSafeCard({ coupleId, userId, partnerName }: { coupleId: stri
   }
 
   const s = homeSafeStatus(rows, userId, clock());
+  /** One line on the latest news, or '' when there's nothing in the last 12 hours. */
   const status = s.answered
-    ? `${partnerName} got home safe at ${clockLabel(s.answered.created_at)} 💕`
+    ? `${partnerName} got home safe at ${clockLabel(s.answered.created_at)}`
     : s.myAsk
-      ? `You asked at ${clockLabel(s.myAsk.created_at)}. Waiting to hear from ${partnerName}…`
+      ? `You asked ${partnerName} to say when they're home`
       : s.theirSafe
-        ? `${partnerName} got home safe at ${clockLabel(s.theirSafe.created_at)} 💕`
+        ? `${partnerName} got home safe at ${clockLabel(s.theirSafe.created_at)}`
         : s.mySafe
-          ? `You told ${partnerName} you got home at ${clockLabel(s.mySafe.created_at)}.`
-          : `Ask ${partnerName} to let you know they got home, or tell them you did.`;
+          ? `You said you got home at ${clockLabel(s.mySafe.created_at)}`
+          : '';
+  return { ...s, status, send, busy, error, note };
+}
 
-  if (s.askedYou) {
-    return (
-      <Card tone="accent" style={{ gap: space.md }}>
-        <Row gap={space.md}>
-          <T style={{ fontSize: 34, lineHeight: 40 }}>🏠</T>
-          <View style={{ flex: 1 }}>
-            <T variant="strong" color={c.onAccent}>
-              {partnerName} wants to know you got home safe
-            </T>
-            <T variant="small" color={c.onAccent}>
-              Asked at {clockLabel(s.theirAsk!.created_at)}
-            </T>
-          </View>
-        </Row>
-        <Button title="I'm home safe 🏠" variant="dark" onPress={() => send('safe')} loading={busy === 'safe'} />
-        {!!error && (
-          <T variant="small" color={c.onAccent}>
-            {error}
-          </T>
-        )}
-      </Card>
-    );
-  }
+export type HomeSafeState = ReturnType<typeof useHomeSafe>;
 
+/** Shown at the top of Home when your partner wants to know you got home. */
+export function HomeSafeAlert({ hs, partnerName }: { hs: HomeSafeState; partnerName: string }) {
+  const c = useColors();
+  if (!hs.askedYou || !hs.theirAsk) return null;
   return (
-    <Card style={{ gap: space.md }}>
+    <Card tone="accent" style={{ gap: space.md }}>
       <Row gap={space.md}>
-        <T style={{ fontSize: 28, lineHeight: 34 }}>🏠</T>
+        <T style={{ fontSize: 34, lineHeight: 40 }}>🏠</T>
         <View style={{ flex: 1 }}>
-          <T variant="strong">Home safe</T>
-          <T variant="small" muted>
-            {note || status}
+          <T variant="strong" color={c.onAccent}>
+            {partnerName} wants to know you got home safe
+          </T>
+          <T variant="small" color={c.onAccent}>
+            Asked at {clockLabel(hs.theirAsk.created_at)}
           </T>
         </View>
       </Row>
-      <Row gap={space.sm}>
-        <Button
-          title={s.myAsk && !s.answered ? 'Ask again' : 'Ask them'}
-          variant="outline"
-          style={{ flex: 1, minHeight: 44, paddingHorizontal: space.sm }}
-          onPress={() => send('ask')}
-          loading={busy === 'ask'}
-        />
-        <Button title="I'm home 🏠" style={{ flex: 1, minHeight: 44, paddingHorizontal: space.sm }} onPress={() => send('safe')} loading={busy === 'safe'} />
-      </Row>
-      {!!error && (
-        <T variant="small" color={c.danger}>
-          {error}
+      <Button title="I'm home safe 🏠" variant="dark" onPress={() => hs.send('safe')} loading={hs.busy === 'safe'} />
+      {!!hs.error && (
+        <T variant="small" color={c.onAccent}>
+          {hs.error}
         </T>
       )}
     </Card>
