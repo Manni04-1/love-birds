@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, PanResponder, useWindowDimensions, View, type TextStyle } from 'react-native';
 
-import { HeartShape, KangarooArt, PandaArt, useReducedMotion } from '@/components/hero';
+import { CritterArt, hasArt } from '@/components/animal-art';
+import { HeartShape, useReducedMotion } from '@/components/hero';
 import { T } from '@/components/ui';
 import { animalEmoji } from '@/content/animals';
 import { alpha, mix, radius, useColors } from '@/lib/theme';
@@ -226,8 +227,7 @@ export function Scratch({ label, onReveal, children }: { label: string; onReveal
 
 /** An animal as big art: the drawn panda and kangaroo, or the animal's emoji. */
 function AnimalArt({ animal, size }: { animal: string | null | undefined; size: number }) {
-  if (animal === 'panda') return <PandaArt size={size} />;
-  if (animal === 'kangaroo') return <KangarooArt size={size} />;
+  if (hasArt(animal)) return <CritterArt animal={animal} size={size * 1.2} fallback="🦜" />;
   return (
     <T style={{ fontSize: size * 0.78, lineHeight: size, textAlign: 'center' }} allowFontScaling={false}>
       {animalEmoji(animal) ?? '🦜'}

@@ -13,6 +13,7 @@ import { ProblemReports } from '@/components/problem-reports';
 import { Hero, heroInk } from '@/components/hero';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
 import { Avatar, Button, Chip, DateField, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
+import { IouSettings } from '@/components/iou';
 import { today } from '@/lib/dates';
 import { sharedHeat } from '@/lib/games';
 import { chimeFor, chimeInfo, type ChimeKey } from '@/lib/chimes';
@@ -486,6 +487,10 @@ export default function Settings() {
           <T variant="small" accent style={{ fontWeight: '700' }}>
             {SHARED_TEXT[sharedHeat(profile, partner)]}
           </T>
+        </Group>
+
+        <Group label="IOUs for missed dailies">
+          <IouSettings />
         </Group>
 
         <Group label="Notifications">

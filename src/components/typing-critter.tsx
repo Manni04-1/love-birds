@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, View } from 'react-native';
 
-import { KangarooArt, PandaArt, useReducedMotion } from '@/components/hero';
+import { CritterArt, hasArt } from '@/components/animal-art';
+import { useReducedMotion } from '@/components/hero';
 import { T } from '@/components/ui';
 import { animalEmoji } from '@/content/animals';
 import { radius, space, useColors } from '@/lib/theme';
@@ -95,10 +96,8 @@ export function TypingCritter({ typing, animal, name }: { typing: boolean; anima
   if (!shown) return null;
 
   const art =
-    animal === 'panda' ? (
-      <PandaArt size={64} />
-    ) : animal === 'kangaroo' ? (
-      <KangarooArt size={64} />
+    hasArt(animal) ? (
+      <CritterArt animal={animal} size={76} fallback="🕊️" />
     ) : (
       <T style={{ fontSize: 54, lineHeight: 66 }}>{animalEmoji(animal) ?? '🕊️'}</T>
     );
