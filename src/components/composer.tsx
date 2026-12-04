@@ -25,6 +25,7 @@ export function Composer({
   onLater,
   onSticker,
   onPhoto,
+  onCamera,
   onVoice,
   onTyping,
   onEffects,
@@ -38,6 +39,8 @@ export function Composer({
   onLater: () => void;
   onSticker: () => void;
   onPhoto: () => void;
+  /** Takes a photo with the camera and adds it to the photos waiting to be sent. */
+  onCamera: () => void;
   onVoice: () => void;
   onTyping: () => void;
   /** Holding Send picks how the message goes: loud, whispered, secret or with an effect. */
@@ -108,6 +111,11 @@ export function Composer({
       {!editing && (
         <IconButton label={hasPhotos ? 'Add more photos' : 'Send photos'} onPress={onPhoto}>
           <Glyph name="photo" color={c.ink} />
+        </IconButton>
+      )}
+      {!editing && !typed && (
+        <IconButton label="Take a photo" onPress={onCamera}>
+          <Glyph name="camera" color={c.ink} />
         </IconButton>
       )}
       <TextInput

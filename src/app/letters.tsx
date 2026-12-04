@@ -12,7 +12,7 @@ import { Photo } from '@/components/photo';
 import { Button, Chip, DateField, Empty, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
 import { OCCASIONS, occasionEmoji } from '@/content/letters';
 import { addDays, dayLabel, daysBetween, longDate, parseISODate, toISODate, today } from '@/lib/dates';
-import { pickPhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
+import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';
@@ -272,19 +272,25 @@ function Write({ open, partnerName, onClose, onSent }: { open: boolean; partnerN
               <Button title="Remove the photo" variant="ghost" onPress={() => setPhoto(null)} />
             </View>
           ) : (
-            <Button
-              title="Add a photo"
-              variant="outline"
-              icon={<Glyph name="photo" color={c.ink} size={18} />}
-              onPress={async () => {
-                try {
-                  const p = await pickPhoto();
-                  if (p) setPhoto(p);
-                } catch (e) {
-                  setError(friendlyError(e));
-                }
-              }}
-            />
+            <Row gap={space.sm}>
+              {(['camera', 'gallery'] as const).map((from) => (
+                <Button
+                  key={from}
+                  style={{ flex: 1 }}
+                  title={from === 'camera' ? 'Camera' : 'Gallery'}
+                  variant="outline"
+                  icon={<Glyph name={from === 'camera' ? 'camera' : 'photo'} color={c.ink} size={18} />}
+                  onPress={async () => {
+                    try {
+                      const p = from === 'camera' ? await takePhoto() : await pickPhoto();
+                      if (p) setPhoto(p);
+                    } catch (e) {
+                      setError(friendlyError(e));
+                    }
+                  }}
+                />
+              ))}
+            </Row>
           )}
           <View style={{ backgroundColor: c.surface, borderColor: capsule ? c.accent : c.line, borderWidth: 1.5, borderRadius: radius.md, padding: space.md, gap: space.md }}>
             <Row style={{ justifyContent: 'space-between' }}>

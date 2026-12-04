@@ -30,7 +30,7 @@ import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
 import { burstFor, onlyEmoji } from '@/lib/emoji';
 import { whileAway } from '@/lib/lock';
 import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
-import { MAX_PHOTOS, pickPhotos, uploadPhoto, type DraftPhoto } from '@/lib/photos';
+import { MAX_PHOTOS, pickPhotos, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
 import { REACTIONS, useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -727,6 +727,17 @@ export default function Chat() {
     try {
       const picked = await pickPhotos(room);
       if (picked.length) setDrafts((prev) => [...prev, ...picked].slice(0, MAX_PHOTOS));
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+  }
+
+  async function addCameraPhoto() {
+    setError('');
+    if (drafts.length >= MAX_PHOTOS) return setError(`You can send up to ${MAX_PHOTOS} photos at once.`);
+    try {
+      const taken = await takeDraftPhoto();
+      if (taken) setDrafts((prev) => [...prev, taken].slice(0, MAX_PHOTOS));
     } catch (e) {
       setError(friendlyError(e));
     }
@@ -1620,6 +1631,7 @@ export default function Chat() {
               onLater={() => setScheduling(true)}
               onSticker={() => setStickers(true)}
               onPhoto={addPhotos}
+              onCamera={addCameraPhoto}
               onVoice={startVoice}
               onTyping={room.typing}
               onEffects={() => setEffectsOpen(true)}
