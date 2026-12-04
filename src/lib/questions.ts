@@ -28,6 +28,9 @@ export type DayAnswers = {
   partner: Answer | null;
 };
 
+/** How far back a missed question still shows, ready to answer late. */
+export const MISSED_DAYS = 7;
+
 /** Today's question plus the last few days, with answers. */
 export function useQuestions(userId: string | null | undefined, pastDays = 7) {
   const [todayEntry, setToday] = useState<DayAnswers | null>(null);
@@ -59,7 +62,8 @@ export function useQuestions(userId: string | null | undefined, pastDays = 7) {
     const older: DayAnswers[] = [];
     for (let i = 1; i <= pastDays; i++) {
       const e = entryFor(addDays(t, -i));
-      if (e.mine || e.partner) older.push(e);
+      // The last week shows every day, so a missed question can still be answered.
+      if (e.mine || e.partner || i <= MISSED_DAYS) older.push(e);
     }
     setPast(older);
     setLoading(false);
