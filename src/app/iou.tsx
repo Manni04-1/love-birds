@@ -410,7 +410,7 @@ export default function IouScreen() {
               {theirs.length ? (
                 <Row gap={space.sm}>
                   <Button title="Forgive all 💋" variant="outline" onPress={forgiveAll} loading={busy === 'all'} style={{ flex: 1 }} />
-                  {theirFree.length >= 3 ? <Button title="Pick a forfeit 🎟️" onPress={() => setForfeitOpen(true)} style={{ flex: 1 }} /> : null}
+                  {theirFree.length >= 3 ? <Button title="Pick a forfeit" onPress={() => setForfeitOpen(true)} style={{ flex: 1 }} /> : null}
                 </Row>
               ) : null}
               {theirs.map((s) => (

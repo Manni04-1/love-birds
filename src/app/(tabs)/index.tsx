@@ -5,6 +5,7 @@ import { Animated, Pressable, RefreshControl, ScrollView, useColorScheme, View }
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { AnimalPortrait, hasArt } from '@/components/animal-art';
 import { Critters } from '@/components/critters';
 import { GestureCard, HeartBurst, MoodPicker, NudgeToast, TilePhoto, TodayTile } from '@/components/daily';
 import { HeartShape, Hero, heroInk, usePulse, useReducedMotion } from '@/components/hero';
@@ -13,7 +14,7 @@ import { HomeSafeAlert, useHomeSafe } from '@/components/home-safe';
 import { IouHomeCard } from '@/components/iou';
 import { PartnerCard } from '@/components/partner-card';
 import { Photo } from '@/components/photo';
-import { Avatar, Button, Card, DateField, Glyph, HoldContext, Row, T } from '@/components/ui';
+import { Button, Card, DateField, Glyph, HoldContext, Row, T } from '@/components/ui';
 import { gestureFor } from '@/content/gestures';
 import { saveMood, useCheckins, useDailyPhotos, useGestureDone, useMoods, useNudges } from '@/lib/daily';
 import { addDays, dayNumber, daysBetween, greeting, longDate, parseISODate, shortDate, toISODate, today } from '@/lib/dates';
@@ -32,13 +33,13 @@ import type { Memory } from '@/lib/types';
 
 
 /** A heart that beats between your two initials. */
-function Heartbeat({ color }: { color: string }) {
+function Heartbeat({ color, size = 34 }: { color: string; size?: number }) {
   const reduced = useReducedMotion();
   const beat = usePulse(1100, 0, reduced);
   const scale = beat.interpolate({ inputRange: [0, 1], outputRange: [1, 1.22] });
   return (
     <Animated.View style={{ transform: [{ scale }], marginHorizontal: -6, zIndex: 1 }}>
-      <HeartShape size={34} color={color} />
+      <HeartShape size={size} color={color} />
     </Animated.View>
   );
 }
@@ -190,6 +191,9 @@ export default function Home() {
   if (!ctx) return null;
   const { profile, partner, couple, refresh } = ctx;
   const days = together ? Math.max(0, daysBetween(parseISODate(together), today())) : 0;
+  // Cartoon portraits (panda, kangaroo) are big and bold; emoji and initials stay small.
+  const bigFaces = hasArt(profile.animal) || hasArt(partner.animal);
+  const face = bigFaces ? 104 : 52;
 
   async function saveSince() {
     if (!since) return;
@@ -381,7 +385,7 @@ export default function Home() {
               }}
             />
           }>
-          <Hero height={together ? 366 : 326}>
+          <Hero height={(together ? 366 : 326) + (bigFaces ? 52 : 0)}>
             <View style={{ flex: 1, padding: space.lg, justifyContent: 'space-between' }}>
               <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <View style={{ flex: 1, gap: 4 }}>
@@ -434,10 +438,10 @@ export default function Home() {
               </Row>
               <View style={{ alignItems: 'center' }}>
                 <Row gap={0}>
-                  <Avatar name={profile.name} size={52} />
-                  <Heartbeat color={heart} />
+                  <AnimalPortrait name={profile.name} animal={profile.animal} size={face} />
+                  <Heartbeat color={heart} size={bigFaces ? 44 : 34} />
                   <Pressable onPress={() => setCardOpen(true)} accessibilityRole="button" accessibilityLabel={`Open ${partner.name}'s profile`} hitSlop={6}>
-                    <Avatar name={partner.name} partner size={52} />
+                    <AnimalPortrait name={partner.name} animal={partner.animal} partner size={face} />
                   </Pressable>
                 </Row>
                 {together ? (

@@ -76,8 +76,9 @@ export function useIous(coupleId: string | undefined) {
 
   useEffect(() => {
     if (!coupleId) return;
+    // Home, Chat and Settings each keep their own copy open at once, so each needs its own channel name.
     const channel = supabase
-      .channel(`iou:${coupleId}`)
+      .channel(`iou:${coupleId}:${Math.random().toString(36).slice(2, 10)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'iou_clears', filter: `couple_id=eq.${coupleId}` }, () => load())
       .subscribe();
     return () => {

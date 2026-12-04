@@ -2,6 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, Switch, View } from 'react-native';
 
+import { CritterArt } from '@/components/animal-art';
 import { Card, Chip, Row, T } from '@/components/ui';
 import { animalEmoji } from '@/content/animals';
 import { daysLeft, guiltLevel, IOU_KINDS, kindInfo, setIou, setIouKinds, useIous, type IouKind, type Ious, type Slip } from '@/lib/iou';
@@ -111,7 +112,7 @@ export function IouHomeCard({ ious, partnerName, myAnimal, partnerAnimal }: { io
             </T>
           ) : null}
         </View>
-        {mine.length ? <T style={{ fontSize: 26 }}>{animalEmoji(myAnimal) ?? '🐦'}</T> : null}
+        {mine.length ? <CritterArt animal={myAnimal} size={34} fallback="🐦" /> : null}
       </Row>
     </Card>
   );
