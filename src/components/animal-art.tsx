@@ -12,6 +12,8 @@ const ART = {
     happy: require('@/assets/images/animals/kangaroo-happy.png'),
     sad: require('@/assets/images/animals/kangaroo-sad.png'),
     corner: require('@/assets/images/animals/kangaroo-corner.png'),
+    // Mirrored (with the sign's writing kept the right way round) to face the left-hand corner.
+    cornerLeft: require('@/assets/images/animals/kangaroo-corner-left.png'),
     ring: '#F7A23B',
     fill: '#FFB45C',
   },
@@ -20,6 +22,7 @@ const ART = {
     happy: require('@/assets/images/animals/panda-happy.png'),
     sad: require('@/assets/images/animals/panda-sad.png'),
     corner: require('@/assets/images/animals/panda-corner.png'),
+    cornerLeft: require('@/assets/images/animals/panda-corner.png'),
     ring: '#E9A92E',
     fill: '#FFE7A3',
   },
@@ -51,7 +54,7 @@ export function CritterArt({ animal, size, fallback, flip, sad, corner }: { anim
     const art = ART[animal];
     // Only the kangaroo faces sideways, so only it turns to face the other animal.
     const turn = flip && animal === 'kangaroo' && !corner;
-    return <Image source={corner ? art.corner : sad ? art.sad : art.happy} style={{ width: size, height: size, transform: turn ? [{ scaleX: -1 }] : undefined }} contentFit="contain" />;
+    return <Image source={corner ? (flip ? art.corner : art.cornerLeft) : sad ? art.sad : art.happy} style={{ width: size, height: size, transform: turn ? [{ scaleX: -1 }] : undefined }} contentFit="contain" />;
   }
   return (
     <View style={{ height: size, justifyContent: 'flex-end' }}>
