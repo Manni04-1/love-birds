@@ -88,14 +88,25 @@ export async function pickPhoto(): Promise<PickedPhoto | null> {
   return toPicked(result);
 }
 
-/** Opens the camera. Returns null if the person cancels, or throws if the camera isn't allowed. */
-export async function takePhoto(): Promise<PickedPhoto | null> {
+/** Opens the camera, asking for it first. Throws if the camera isn't allowed. */
+async function openCamera(): Promise<ImagePicker.ImagePickerResult> {
   const perm = await whileAway(() => ImagePicker.requestCameraPermissionsAsync());
   if (!perm.granted) {
     throw new Error(perm.canAskAgain ? 'Allow the camera to take a photo.' : 'The camera is turned off for Love Birds. Turn it on in your phone\'s settings.');
   }
-  const result = await whileAway(() => ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 }));
-  return toPicked(result);
+  return whileAway(() => ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 }));
+}
+
+/** Opens the camera. Returns null if the person cancels, or throws if the camera isn't allowed. */
+export async function takePhoto(): Promise<PickedPhoto | null> {
+  return toPicked(await openCamera());
+}
+
+/** Takes a photo with the camera for the chat tray, ready to crop or send. Null if the person cancels. */
+export async function takeDraftPhoto(): Promise<DraftPhoto | null> {
+  const result = await openCamera();
+  if (result.canceled || !result.assets[0]) return null;
+  return { ...(await shrink(result.assets[0])), id: `draft-${Date.now()}-${draftCount++}` };
 }
 
 /** Uploads into the couple's private folder and returns the storage path. */

@@ -7,6 +7,7 @@ import {
   useAudioRecorder,
   type RecordingOptions,
 } from 'expo-audio';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, View } from 'react-native';
@@ -23,6 +24,17 @@ const OPTIONS: RecordingOptions = { ...RecordingPresets.HIGH_QUALITY, numberOfCh
 const LEVEL_BARS = 32;
 
 type Phase = 'starting' | 'recording' | 'stopped' | 'sending';
+
+/** Keeps the screen from going dark for as long as `on` is true. */
+function useKeepAwakeWhile(on: boolean, tag: string) {
+  useEffect(() => {
+    if (!on) return;
+    activateKeepAwakeAsync(tag).catch(() => {});
+    return () => {
+      deactivateKeepAwake(tag).catch(() => {});
+    };
+  }, [on, tag]);
+}
 
 /** -60 dB (quiet room) to 0 dB (loud), as 0 to 1. */
 const level = (db: number) => Math.max(0, Math.min(1, (db + 60) / 60));
@@ -91,6 +103,10 @@ export function VoiceRecorder({ onSend, onClose }: { onSend: (uri: string, ms: n
     }, 120);
     return () => clearInterval(timer);
   }, [phase, recorder]);
+
+  // The screen stays on while you talk. If it went dark, the app would go to the background and the
+  // recording would stop halfway through what you were saying.
+  useKeepAwakeWhile(phase === 'recording', 'voice-recording');
 
   const pause = useCallback(async () => {
     try {
@@ -346,6 +362,8 @@ function LiveNote({ voice, id, ms, ink, fine, onToggle }: { voice: VoicePlayback
   const total = status.duration > 0 ? status.duration : ms / 1000;
   const ended = !status.playing && total > 0 && status.currentTime >= total - 0.15;
   const progress = ended || !total ? 0 : Math.min(1, status.currentTime / total);
+  // A long voice note keeps playing to the end instead of stopping when the screen goes dark.
+  useKeepAwakeWhile(status.playing, 'voice-playing');
   const time = status.playing || progress > 0 ? `${durationLabel(status.currentTime * 1000)} / ${durationLabel(total * 1000)}` : durationLabel(total * 1000);
   return (
     <NoteBody

@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeBackdrop } from '@/components/backdrop';
 import { Button, DateField, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
 import { toISODate, today } from '@/lib/dates';
-import { pickPhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
+import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';
@@ -62,6 +62,16 @@ export default function NewMemory() {
     }
   }
 
+  async function choose(from: 'camera' | 'gallery') {
+    setError('');
+    try {
+      const p = from === 'camera' ? await takePhoto() : await pickPhoto();
+      if (p) setPhoto(p);
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.page }}>
       <ThemeBackdrop />
@@ -69,10 +79,7 @@ export default function NewMemory() {
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled">
           <T variant="title">{params.match ? 'How was your date?' : params.bucket ? 'You did it! 🎉' : 'New memory'}</T>
           <Pressable
-            onPress={async () => {
-              const p = await pickPhoto();
-              if (p) setPhoto(p);
-            }}
+            onPress={() => choose('gallery')}
             accessibilityRole="button"
             accessibilityLabel={photo ? 'Change photo' : 'Add a photo'}
             style={{ aspectRatio: 16 / 10, borderRadius: radius.md, borderWidth: 1.5, borderStyle: photo ? 'solid' : 'dashed', borderColor: c.line, backgroundColor: c.surface, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
@@ -87,6 +94,10 @@ export default function NewMemory() {
               </>
             )}
           </Pressable>
+          <Row gap={space.sm}>
+            <Button style={{ flex: 1 }} title="Camera" variant="outline" icon={<Glyph name="camera" color={c.ink} size={18} />} onPress={() => choose('camera')} />
+            <Button style={{ flex: 1 }} title="Gallery" variant="outline" icon={<Glyph name="photo" color={c.ink} size={18} />} onPress={() => choose('gallery')} />
+          </Row>
           <Field label="What happened?" value={caption} onChangeText={setCaption} multiline placeholder="e.g. Dancing in the kitchen at midnight" maxLength={1000} />
           <Row style={{ alignItems: 'flex-start' }}>
             <DateField label="Date" value={day} onChange={setDay} maximumDate={today()} />
