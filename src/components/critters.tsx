@@ -73,7 +73,8 @@ function Guilty({ level, side, animal, children }: { level: number; side: 'left'
   const cap = art ? { top: -14, left: 22 } : { top: -20, left: 11 };
   return (
     <View>
-      {level >= 2 ? <DunceCap at={cap} /> : null}
+      {/* The corner stickers wear their own cap. */}
+      {level >= 2 && !(art && level >= 3) ? <DunceCap at={cap} /> : null}
       {/* Facing away in the corner. The stickers stay put, or their IOU sign would read backwards. */}
       <View style={level >= 3 && !art ? { transform: [{ scaleX: -1 }] } : undefined}>{children}</View>
       {level >= 1 && !art ? <IouSign side={side === 'left' ? 'right' : 'left'} /> : null}
@@ -169,7 +170,7 @@ export function Critters({
       <Animated.View style={{ position: 'absolute', bottom: 0, transform: [{ translateX: leftX }] }}>
         <Animated.View style={{ transform: [{ translateY: yA }, { rotate: tiltA }, { rotate: danceA.spin }] }}>
           <Guilty level={guilt.mine} side="left" animal={mine}>
-            <CritterArt animal={mine} size={60} fallback="🦜" sad={guilt.mine > 0} />
+            <CritterArt animal={mine} size={60} fallback="🦜" sad={guilt.mine > 0} corner={guilt.mine >= 3} />
           </Guilty>
         </Animated.View>
       </Animated.View>
@@ -180,7 +181,7 @@ export function Critters({
         {!!ping && !reduced && RISERS.map((r, i) => <Riser key={i} t={hop} x={r.x} size={r.size} delay={r.delay} color={heart} />)}
         <Animated.View style={{ transform: [{ translateY: yB }, { rotate: tiltB }, { rotate: danceB.spin }] }}>
           <Guilty level={guilt.theirs} side="right" animal={theirs}>
-            <CritterArt animal={theirs} size={60} fallback="🦜" flip sad={guilt.theirs > 0} />
+            <CritterArt animal={theirs} size={60} fallback="🦜" flip sad={guilt.theirs > 0} corner={guilt.theirs >= 3} />
           </Guilty>
         </Animated.View>
       </Animated.View>

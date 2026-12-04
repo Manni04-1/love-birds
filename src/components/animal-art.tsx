@@ -11,6 +11,7 @@ const ART = {
     portrait: require('@/assets/images/animals/kangaroo-portrait.png'),
     happy: require('@/assets/images/animals/kangaroo-happy.png'),
     sad: require('@/assets/images/animals/kangaroo-sad.png'),
+    corner: require('@/assets/images/animals/kangaroo-corner.png'),
     ring: '#F7A23B',
     fill: '#FFB45C',
   },
@@ -18,6 +19,7 @@ const ART = {
     portrait: require('@/assets/images/animals/panda-portrait.png'),
     happy: require('@/assets/images/animals/panda-happy.png'),
     sad: require('@/assets/images/animals/panda-sad.png'),
+    corner: require('@/assets/images/animals/panda-corner.png'),
     ring: '#E9A92E',
     fill: '#FFE7A3',
   },
@@ -43,12 +45,13 @@ export function AnimalPortrait({ name, animal, partner, size }: { name: string; 
 }
 
 /** The little animal along the bottom of the hero: happy, or sad holding an IOU sign. */
-export function CritterArt({ animal, size, fallback, flip, sad }: { animal: string | null | undefined; size: number; fallback: string; flip?: boolean; sad?: boolean }) {
+/** corner: back to the screen with a dunce cap, for 5 or more owed. */
+export function CritterArt({ animal, size, fallback, flip, sad, corner }: { animal: string | null | undefined; size: number; fallback: string; flip?: boolean; sad?: boolean; corner?: boolean }) {
   if (hasArt(animal)) {
     const art = ART[animal];
     // Only the kangaroo faces sideways, so only it turns to face the other animal.
-    const turn = flip && animal === 'kangaroo';
-    return <Image source={sad ? art.sad : art.happy} style={{ width: size, height: size, transform: turn ? [{ scaleX: -1 }] : undefined }} contentFit="contain" />;
+    const turn = flip && animal === 'kangaroo' && !corner;
+    return <Image source={corner ? art.corner : sad ? art.sad : art.happy} style={{ width: size, height: size, transform: turn ? [{ scaleX: -1 }] : undefined }} contentFit="contain" />;
   }
   return (
     <View style={{ height: size, justifyContent: 'flex-end' }}>
