@@ -69,7 +69,11 @@ function IouSign({ side }: { side: 'left' | 'right' }) {
 function Guilty({ level, side, animal, children }: { level: number; side: 'left' | 'right'; animal: string | null | undefined; children: ReactNode }) {
   // Where the head is, so the cap sits on it.
   const cap =
-    animal === 'kangaroo' ? { top: -16, left: side === 'left' ? 38 : 4 } : animal === 'panda' ? { top: -14, left: side === 'left' ? 2 : 4 } : { top: -20, left: 11 };
+    animal === 'kangaroo'
+      ? { top: -12, left: (side === 'left') !== level >= 3 ? 33 : 6 }
+      : animal === 'panda'
+        ? { top: -14, left: 2 }
+        : { top: -20, left: 11 };
   return (
     <View>
       {level >= 2 ? <DunceCap at={cap} /> : null}
@@ -167,7 +171,7 @@ export function Critters({
       <Animated.View style={{ position: 'absolute', bottom: 0, transform: [{ translateX: leftX }] }}>
         <Animated.View style={{ transform: [{ translateY: yA }, { rotate: tiltA }, { rotate: danceA.spin }] }}>
           <Guilty level={guilt.mine} side="left" animal={mine}>
-            <CritterArt animal={mine} size={46} fallback="🦜" />
+            <CritterArt animal={mine} size={46} fallback="🦜" sad={guilt.mine > 0} />
           </Guilty>
         </Animated.View>
       </Animated.View>
@@ -178,7 +182,7 @@ export function Critters({
         {!!ping && !reduced && RISERS.map((r, i) => <Riser key={i} t={hop} x={r.x} size={r.size} delay={r.delay} color={heart} />)}
         <Animated.View style={{ transform: [{ translateY: yB }, { rotate: tiltB }, { rotate: danceB.spin }] }}>
           <Guilty level={guilt.theirs} side="right" animal={theirs}>
-            <CritterArt animal={theirs} size={46} fallback="🦜" flip />
+            <CritterArt animal={theirs} size={46} fallback="🦜" flip sad={guilt.theirs > 0} />
           </Guilty>
         </Animated.View>
       </Animated.View>

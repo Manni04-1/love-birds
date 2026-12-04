@@ -111,14 +111,20 @@ export function PandaPortrait({ size }: { size: number }) {
   );
 }
 
-/** A kangaroo mid-hop, facing right, with a puff of dust behind. */
-export function KangarooHop({ size }: { size: number }) {
+const TEAR = '#5DB7F0';
+
+/** A kangaroo mid-hop, facing right, with a puff of dust behind. sad: ears droop, a frown and a tear. */
+export function KangarooHop({ size, sad }: { size: number; sad?: boolean }) {
   return (
     <Svg width={size * 1.25} height={size} viewBox="0 0 125 100">
-      {/* Dust. */}
-      <Circle cx={12} cy={80} r={7} fill="#F3E6D3" opacity={0.85} />
-      <Circle cx={22} cy={74} r={5} fill="#F3E6D3" opacity={0.7} />
-      <Circle cx={6} cy={70} r={4} fill="#F3E6D3" opacity={0.55} />
+      {/* Dust, unless it's too glum to hop. */}
+      {sad ? null : (
+        <>
+          <Circle cx={12} cy={80} r={7} fill="#F3E6D3" opacity={0.85} />
+          <Circle cx={22} cy={74} r={5} fill="#F3E6D3" opacity={0.7} />
+          <Circle cx={6} cy={70} r={4} fill="#F3E6D3" opacity={0.55} />
+        </>
+      )}
       {/* Tail. */}
       <Path d="M48 66 C 36 72, 26 78, 16 76" stroke="#C9721F" strokeWidth={7} fill="none" strokeLinecap="round" />
       {/* Back leg stretched out behind, front leg tucked. */}
@@ -127,21 +133,38 @@ export function KangarooHop({ size }: { size: number }) {
       <Ellipse cx={66} cy={60} rx={22} ry={14} fill="#E08E36" stroke={INK} strokeWidth={2.2} transform="rotate(-24 66 60)" />
       <Ellipse cx={72} cy={62} rx={11} ry={7} fill="#F6CF9C" transform="rotate(-24 72 62)" />
       <Path d="M80 62 Q 86 68 82 74" stroke={INK} strokeWidth={2.4} fill="none" strokeLinecap="round" />
-      {/* Head and ears. */}
-      <Path d="M84 30 C 82 18, 86 10, 90 8 C 93 14, 92 24, 90 32 Z" fill="#D9822B" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
-      <Path d="M90 32 C 92 20, 98 12, 102 12 C 104 18, 100 28, 94 34 Z" fill="#D9822B" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
+      {/* Head and ears (flat back when sad). */}
+      {sad ? (
+        <>
+          <Path d="M86 34 C 78 30, 70 30, 64 34 C 70 38, 78 40, 86 39 Z" fill="#D9822B" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
+          <Path d="M88 36 C 80 36, 72 40, 68 44 C 76 46, 84 44, 90 41 Z" fill="#D9822B" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
+        </>
+      ) : (
+        <>
+          <Path d="M84 30 C 82 18, 86 10, 90 8 C 93 14, 92 24, 90 32 Z" fill="#D9822B" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
+          <Path d="M90 32 C 92 20, 98 12, 102 12 C 104 18, 100 28, 94 34 Z" fill="#D9822B" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
+        </>
+      )}
       <Ellipse cx={94} cy={40} rx={12} ry={10} fill="#E08E36" stroke={INK} strokeWidth={2.2} />
       <Ellipse cx={104} cy={44} rx={8} ry={5.5} fill="#F6CF9C" stroke={INK} strokeWidth={1.6} />
       <Circle cx={111} cy={42.5} r={2.2} fill={INK} />
       <Circle cx={95} cy={37} r={2.2} fill={INK} />
       <Circle cx={95.7} cy={36.2} r={0.8} fill="#FFFFFF" />
-      <Path d="M101 48 Q 105 50 108 47" stroke={INK} strokeWidth={1.4} fill="none" strokeLinecap="round" />
+      {sad ? (
+        <>
+          <Path d="M101 49.5 Q 104.5 46.5 108 49.5" stroke={INK} strokeWidth={1.5} fill="none" strokeLinecap="round" />
+          <Path d="M90 33.5 L 98 30.5" stroke={INK} strokeWidth={1.6} strokeLinecap="round" />
+          <Path d="M96 41 C 94 45, 94 47, 96 48 C 98 47, 98 45, 96 41 Z" fill={TEAR} />
+        </>
+      ) : (
+        <Path d="M101 48 Q 105 50 108 47" stroke={INK} strokeWidth={1.4} fill="none" strokeLinecap="round" />
+      )}
     </Svg>
   );
 }
 
-/** A panda's head, winking, with a little gold crown. */
-export function PandaHead({ size }: { size: number }) {
+/** A panda's head, winking, with a little gold crown. sad: worried brows, a frown and a tear. */
+export function PandaHead({ size, sad }: { size: number; sad?: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100">
       <Circle cx={24} cy={34} r={12} fill="#1E1A1A" stroke={INK} strokeWidth={2} />
@@ -150,15 +173,30 @@ export function PandaHead({ size }: { size: number }) {
       {/* Crown. */}
       <Path d="M58 30 L 60 14 L 67 22 L 73 10 L 78 22 L 85 15 L 84 32 Z" fill="#F2C14E" stroke="#B9861E" strokeWidth={1.6} strokeLinejoin="round" />
       <Circle cx={73} cy={24} r={2} fill="#E2574C" />
-      {/* Patches: open eye, wink. */}
+      {/* Patches: open eye, wink. Or, when sad, both eyes looking down under worried brows. */}
       <Ellipse cx={34} cy={58} rx={9} ry={11} fill="#1E1A1A" transform="rotate(25 34 58)" />
       <Ellipse cx={66} cy={58} rx={9} ry={11} fill="#1E1A1A" transform="rotate(-25 66 58)" />
-      <Circle cx={35} cy={58} r={5} fill="#FFFFFF" />
-      <Circle cx={36} cy={58.5} r={3.3} fill="#1E1A1A" />
-      <Circle cx={37.2} cy={57} r={1.2} fill="#FFFFFF" />
-      <Path d="M60 59 Q 66 54 72 59" stroke="#FFFFFF" strokeWidth={2.6} fill="none" strokeLinecap="round" />
-      <Ellipse cx={50} cy={70} rx={4.4} ry={3} fill="#1E1A1A" />
-      <Path d="M43 75 Q 50 86 57 75 Z" fill="#B23A35" stroke={INK} strokeWidth={1.6} strokeLinejoin="round" />
+      {sad ? (
+        <>
+          <Circle cx={35} cy={59} r={5} fill="#FFFFFF" />
+          <Circle cx={35} cy={61} r={3.2} fill="#1E1A1A" />
+          <Circle cx={65} cy={59} r={5} fill="#FFFFFF" />
+          <Circle cx={65} cy={61} r={3.2} fill="#1E1A1A" />
+          <Path d="M27 48 L 40 43 M73 48 L 60 43" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />
+          <Ellipse cx={50} cy={70} rx={4.4} ry={3} fill="#1E1A1A" />
+          <Path d="M43 81 Q 50 75 57 81" stroke={INK} strokeWidth={2.2} fill="none" strokeLinecap="round" />
+          <Path d="M38 68 C 35 73, 35 76, 38 77 C 41 76, 41 73, 38 68 Z" fill={TEAR} />
+        </>
+      ) : (
+        <>
+          <Circle cx={35} cy={58} r={5} fill="#FFFFFF" />
+          <Circle cx={36} cy={58.5} r={3.3} fill="#1E1A1A" />
+          <Circle cx={37.2} cy={57} r={1.2} fill="#FFFFFF" />
+          <Path d="M60 59 Q 66 54 72 59" stroke="#FFFFFF" strokeWidth={2.6} fill="none" strokeLinecap="round" />
+          <Ellipse cx={50} cy={70} rx={4.4} ry={3} fill="#1E1A1A" />
+          <Path d="M43 75 Q 50 86 57 75 Z" fill="#B23A35" stroke={INK} strokeWidth={1.6} strokeLinejoin="round" />
+        </>
+      )}
       <Circle cx={24} cy={72} r={4} fill="#F07A8A" opacity={0.55} />
       <Circle cx={76} cy={72} r={4} fill="#F07A8A" opacity={0.55} />
     </Svg>
@@ -178,14 +216,14 @@ export function AnimalPortrait({ name, animal, partner, size }: { name: string; 
 }
 
 /** The little animal that walks along the bottom of the hero. */
-export function CritterArt({ animal, size, fallback, flip }: { animal: string | null | undefined; size: number; fallback: string; flip?: boolean }) {
+export function CritterArt({ animal, size, fallback, flip, sad }: { animal: string | null | undefined; size: number; fallback: string; flip?: boolean; sad?: boolean }) {
   if (animal === 'kangaroo')
     return (
       <View style={flip ? { transform: [{ scaleX: -1 }] } : undefined}>
-        <KangarooHop size={size} />
+        <KangarooHop size={size} sad={sad} />
       </View>
     );
-  if (animal === 'panda') return <PandaHead size={size} />;
+  if (animal === 'panda') return <PandaHead size={size} sad={sad} />;
   return (
     <View style={{ height: size, justifyContent: 'flex-end' }}>
       <Text style={{ fontSize: size * 0.8, lineHeight: size }} allowFontScaling={false}>
