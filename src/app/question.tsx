@@ -7,7 +7,7 @@ import { ThemeBackdrop } from '@/components/backdrop';
 import { Avatar, Button, Card, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
 import { clockLabel, dayLabel, today } from '@/lib/dates';
 import { refreshQuestionReminder } from '@/lib/notifications';
-import { useQuestions } from '@/lib/questions';
+import { useQuestions, type DayAnswers } from '@/lib/questions';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { space, useColors } from '@/lib/theme';
@@ -176,25 +176,71 @@ export default function QuestionScreen() {
             </T>
           )}
           {past.map((p) => (
-            <Card key={p.day}>
-              <T variant="fine">{dayLabel(p.day)}</T>
-              <T variant="strong">{p.question?.text}</T>
-              <T variant="small">
-                <T variant="small" muted style={{ fontWeight: '700' }}>
-                  You:{' '}
-                </T>
-                {p.mine?.body ?? 'No answer'}
-              </T>
-              <T variant="small">
-                <T variant="small" muted style={{ fontWeight: '700' }}>
-                  {partner.name}:{' '}
-                </T>
-                {p.partner?.body ?? (p.partner ? 'Hidden, because you skipped this one' : 'No answer')}
-              </T>
-            </Card>
+            <PastQuestion key={p.day} entry={p} partnerName={partner.name} coupleId={couple.id} onAnswered={reload} />
           ))}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/** An earlier day's question. A day you missed in the last week can still be answered, which unlocks your partner's answer too. */
+function PastQuestion({ entry: p, partnerName, coupleId, onAnswered }: { entry: DayAnswers; partnerName: string; coupleId: string; onAnswered: () => Promise<void> | void }) {
+  const c = useColors();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const canAnswer = !p.mine && !!p.question;
+
+  async function submit() {
+    if (!p.question) return;
+    setError('');
+    if (!text.trim()) return setError('Write something first. Even one line is perfect.');
+    setBusy(true);
+    const { error: err } = await supabase.from('answers').insert({ couple_id: coupleId, day: p.day, question_id: p.question.id, body: text.trim() });
+    if (err) {
+      setBusy(false);
+      return setError(friendlyError(err));
+    }
+    await onAnswered();
+    setBusy(false);
+    setOpen(false);
+    setText('');
+  }
+
+  return (
+    <Card>
+      <T variant="fine">{dayLabel(p.day)}</T>
+      <T variant="strong">{p.question?.text}</T>
+      <T variant="small">
+        <T variant="small" muted style={{ fontWeight: '700' }}>
+          You:{' '}
+        </T>
+        {p.mine?.body ?? 'No answer yet'}
+      </T>
+      <T variant="small">
+        <T variant="small" muted style={{ fontWeight: '700' }}>
+          {partnerName}:{' '}
+        </T>
+        {p.partner?.body ?? (p.partner ? `Answered. Answer this one to see it.` : 'No answer')}
+      </T>
+      {canAnswer && !open ? (
+        <Button title="Answer it now" variant="outline" onPress={() => setOpen(true)} style={{ marginTop: space.sm, alignSelf: 'flex-start', minHeight: 38, paddingHorizontal: space.md }} />
+      ) : null}
+      {canAnswer && open ? (
+        <View style={{ gap: space.sm, marginTop: space.sm }}>
+          <Field label="Your answer" value={text} onChangeText={setText} multiline placeholder="Better late than never" maxLength={2000} autoFocus />
+          <ErrorText>{error}</ErrorText>
+          <Row gap={space.sm}>
+            <Button title="Share my answer" onPress={submit} loading={busy} style={{ flex: 1 }} />
+            <Button title="Cancel" variant="ghost" onPress={() => setOpen(false)} disabled={busy} />
+          </Row>
+          <T variant="fine" color={c.muted}>
+            {p.partner ? `${partnerName}'s answer shows once you've shared yours.` : `${partnerName} sees yours once they answer this one too.`}
+          </T>
+        </View>
+      ) : null}
+    </Card>
   );
 }
