@@ -10,6 +10,7 @@ import { GestureCard, HeartBurst, MoodPicker, NudgeToast, TilePhoto, TodayTile }
 import { HeartShape, Hero, heroInk, usePulse, useReducedMotion } from '@/components/hero';
 import { ArrangeSheet, ComingUp, DoneTicks, LookBackCard, UsStrip, WaitingCard, type DoneItem } from '@/components/home-parts';
 import { HomeSafeAlert, useHomeSafe } from '@/components/home-safe';
+import { IouHomeCard } from '@/components/iou';
 import { PartnerCard } from '@/components/partner-card';
 import { Photo } from '@/components/photo';
 import { Avatar, Button, Card, DateField, Glyph, HoldContext, Row, T } from '@/components/ui';
@@ -18,6 +19,7 @@ import { saveMood, useCheckins, useDailyPhotos, useGestureDone, useMoods, useNud
 import { addDays, dayNumber, daysBetween, greeting, longDate, parseISODate, shortDate, toISODate, today } from '@/lib/dates';
 import { ago, latestActivity, loadLastMessageFrom, loadLookBack, loadWaiting, useHomeLayout, useSeen, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
 import { loadUpcoming, type Occurrence } from '@/lib/plans';
+import { guiltLevel, useIous } from '@/lib/iou';
 import { useQuestions } from '@/lib/questions';
 import { monthKey, shiftMonth } from '@/lib/recap';
 import { useRoom } from '@/lib/room';
@@ -108,6 +110,7 @@ export default function Home() {
   const [ping, setPing] = useState(0);
   const nudges = useNudges(coupleId, userId, () => setPing((p) => p + 1));
   const gesture = useGestureDone();
+  const { ious, reload: reloadIous } = useIous(coupleId);
   const hs = useHomeSafe(coupleId ?? '', userId ?? '', partnerName);
   const { milestones } = useMilestones(coupleId, 'home');
   const { layout, move, toggle, reset } = useHomeLayout();
@@ -142,6 +145,7 @@ export default function Home() {
       reloadPhotos(),
       reloadMoods(),
       reloadNudges(),
+      reloadIous(),
     ]);
     setPlans(upcoming);
     setLatest((mems.data?.[0] as Memory | undefined) ?? null);
@@ -149,7 +153,7 @@ export default function Home() {
     setWaiting(wait);
     setLastMessage(msg);
     setNow(Date.now());
-  }, [coupleId, userId, partnerId, partnerName, reloadQuestions, reloadCheckins, reloadPhotos, reloadMoods, reloadNudges]);
+  }, [coupleId, userId, partnerId, partnerName, reloadQuestions, reloadCheckins, reloadPhotos, reloadMoods, reloadNudges, reloadIous]);
 
   useFocusEffect(
     useCallback(() => {
@@ -319,6 +323,7 @@ export default function Home() {
             )}
           </Row>
         )}
+        <IouHomeCard ious={ious} partnerName={partner.name} myAnimal={profile.animal} partnerAnimal={partner.animal} />
         {(!gesture.done || showGesture) && <GestureCard text={gestureFor(dayNumber(), profile.id, partner.id)} done={gesture.done} onToggle={gesture.toggle} />}
         <DoneTicks items={ticks} />
       </View>
@@ -454,7 +459,14 @@ export default function Home() {
                 )}
                 <HeartBurst burst={celebrate} color={heart} />
               </View>
-              <Critters mine={profile.animal} theirs={partner.animal} close={meToday && themToday} ping={ping + celebrate} heart={heart} />
+              <Critters
+                mine={profile.animal}
+                theirs={partner.animal}
+                close={meToday && themToday}
+                ping={ping + celebrate}
+                heart={heart}
+                guilt={{ mine: guiltLevel(ious.me?.owed.length ?? 0), theirs: guiltLevel(ious.partner?.owed.length ?? 0) }}
+              />
             </View>
           </Hero>
 

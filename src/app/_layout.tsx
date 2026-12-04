@@ -90,6 +90,7 @@ function Routes() {
         <Stack.Screen name="coupons" />
         <Stack.Screen name="trip-fund" />
         <Stack.Screen name="recap" />
+        <Stack.Screen name="iou" />
       </Stack.Protected>
     </Stack>
   );

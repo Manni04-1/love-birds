@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { useReducedMotion } from '@/components/hero';
+import { ChatIou } from '@/components/iou';
 import { Composer, type ComposerHandle } from '@/components/composer';
 import { firstLink, LinkedText, LinkPreview } from '@/components/links';
 import { BigEmoji, HugBadge, HugScene, isTone, Scratch, toneText, ToneIn, TONES, type HugPlay, type Tone } from '@/components/chat-fun';
@@ -1108,6 +1109,7 @@ export default function Chat() {
           </T>
         </Pressable>
       )}
+      <ChatIou />
       {pins.length > 0 && (
         <Pressable
           onPress={openPin}
