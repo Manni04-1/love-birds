@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, View } from 'react-native';
 
-import { CritterArt } from '@/components/animal-art';
+import { CritterArt, hasArt } from '@/components/animal-art';
 import { HeartShape, usePulse, useReducedMotion } from '@/components/hero';
 import { T } from '@/components/ui';
 
@@ -68,18 +68,16 @@ function IouSign({ side }: { side: 'left' | 'right' }) {
 /** A guilty animal: sheepish with a sweat drop and a sign (1), a dunce cap too (2), sent to the corner facing away (3). */
 function Guilty({ level, side, animal, children }: { level: number; side: 'left' | 'right'; animal: string | null | undefined; children: ReactNode }) {
   // Where the head is, so the cap sits on it.
-  const cap =
-    animal === 'kangaroo'
-      ? { top: -12, left: (side === 'left') !== level >= 3 ? 33 : 6 }
-      : animal === 'panda'
-        ? { top: -14, left: 2 }
-        : { top: -20, left: 11 };
+  // The stickers are 60 wide and already hold their own IOU sign when sad.
+  const art = hasArt(animal);
+  const cap = art ? { top: -14, left: 22 } : { top: -20, left: 11 };
   return (
     <View>
       {level >= 2 ? <DunceCap at={cap} /> : null}
-      <View style={level >= 3 ? { transform: [{ scaleX: -1 }] } : undefined}>{children}</View>
-      {level >= 1 ? <IouSign side={side === 'left' ? 'right' : 'left'} /> : null}
-      {level === 1 ? <T style={{ position: 'absolute', top: -4, [side === 'left' ? 'right' : 'left']: -4, fontSize: 12, lineHeight: 14 }}>💧</T> : null}
+      {/* Facing away in the corner. The stickers stay put, or their IOU sign would read backwards. */}
+      <View style={level >= 3 && !art ? { transform: [{ scaleX: -1 }] } : undefined}>{children}</View>
+      {level >= 1 && !art ? <IouSign side={side === 'left' ? 'right' : 'left'} /> : null}
+      {level === 1 && !art ? <T style={{ position: 'absolute', top: -4, [side === 'left' ? 'right' : 'left']: -4, fontSize: 12, lineHeight: 14 }}>💧</T> : null}
     </View>
   );
 }
@@ -167,11 +165,11 @@ export function Critters({
   const heartScale = beat.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.2] });
 
   return (
-    <View pointerEvents="none" style={{ height: 56, alignItems: 'center' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View pointerEvents="none" style={{ height: 64, alignItems: 'center' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Animated.View style={{ position: 'absolute', bottom: 0, transform: [{ translateX: leftX }] }}>
         <Animated.View style={{ transform: [{ translateY: yA }, { rotate: tiltA }, { rotate: danceA.spin }] }}>
           <Guilty level={guilt.mine} side="left" animal={mine}>
-            <CritterArt animal={mine} size={46} fallback="🦜" sad={guilt.mine > 0} />
+            <CritterArt animal={mine} size={60} fallback="🦜" sad={guilt.mine > 0} />
           </Guilty>
         </Animated.View>
       </Animated.View>
@@ -182,7 +180,7 @@ export function Critters({
         {!!ping && !reduced && RISERS.map((r, i) => <Riser key={i} t={hop} x={r.x} size={r.size} delay={r.delay} color={heart} />)}
         <Animated.View style={{ transform: [{ translateY: yB }, { rotate: tiltB }, { rotate: danceB.spin }] }}>
           <Guilty level={guilt.theirs} side="right" animal={theirs}>
-            <CritterArt animal={theirs} size={46} fallback="🦜" flip sad={guilt.theirs > 0} />
+            <CritterArt animal={theirs} size={60} fallback="🦜" flip sad={guilt.theirs > 0} />
           </Guilty>
         </Animated.View>
       </Animated.View>

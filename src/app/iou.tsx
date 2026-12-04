@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DUO, hasArt } from '@/components/animal-art';
 import { ThemeBackdrop } from '@/components/backdrop';
 import { MoodPicker } from '@/components/daily';
 import { FloatingHearts } from '@/components/floating-hearts';
@@ -333,7 +334,7 @@ export default function IouScreen() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
         {loaded && !ious.active ? (
           <Card style={{ gap: space.md, alignItems: 'center' }}>
-            <IouJar slips={[]} size={96} />
+            {hasArt(profile.animal) && hasArt(partner.animal) ? <Image source={DUO} style={{ width: 170, height: 170 }} contentFit="contain" /> : <IouJar slips={[]} size={96} />}
             <T variant="heading" style={{ textAlign: 'center' }}>
               IOUs are off
             </T>
