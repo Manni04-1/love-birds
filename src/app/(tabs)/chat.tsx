@@ -21,7 +21,6 @@ import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { StickerArt, StickerPicker } from '@/components/sticker';
 import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
-import { ThumbKiss } from '@/components/thumb-kiss';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { TypingCritter } from '@/components/typing-critter';
 import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
@@ -320,7 +319,7 @@ export default function Chat() {
   const [pins, setPins] = useState<Message[]>([]);
   // Which pin the banner shows. Tapping it shows that message, then moves on to the next pin.
   const [pinAt, setPinAt] = useState(0);
-  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; thumb?: string }>();
+  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string }>();
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<Message | null>(null);
   const [scheduling, setScheduling] = useState(false);
@@ -355,11 +354,9 @@ export default function Chat() {
   const [reminders, setReminders] = useState<Set<string>>(new Set());
   const [remindFor, setRemindFor] = useState<Message | null>(null);
   const [note, setNote] = useState('');
-  // A hug playing across the screen, thumb kiss, and whether picked photos go as secrets.
+  // A hug playing across the screen, and whether picked photos go as secrets.
   const [hugPlay, setHugPlay] = useState<HugPlay | null>(null);
   const hugAt = useRef(0);
-  const [thumbOpen, setThumbOpen] = useState(false);
-  const [seenThumb, setSeenThumb] = useState<string | null>(null);
   const [secretPhotos, setSecretPhotos] = useState(false);
   // A message from a week, a month, six months or a year ago today.
   const [lookBack, setLookBack] = useState<{ label: string; m: Message } | null>(null);
@@ -433,16 +430,6 @@ export default function Chat() {
   useEffect(() => {
     if (askedMsg) router.setParams({ msg: undefined });
   }, [askedMsg]);
-
-  // "Let them know" on a thumb kiss, and the note at the top of the app, open it here.
-  const askedThumb = params.thumb ?? null;
-  if (askedThumb !== seenThumb) {
-    setSeenThumb(askedThumb);
-    if (askedThumb) setThumbOpen(true);
-  }
-  useEffect(() => {
-    if (askedThumb) router.setParams({ thumb: undefined });
-  }, [askedThumb]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -779,12 +766,6 @@ export default function Chat() {
     if (err) setError(friendlyError(err));
   }
 
-  /** Sends your partner a notification that you're waiting on a thumb kiss. */
-  async function callForThumb() {
-    const { error: err } = await supabase.rpc('call_for_thumb_kiss');
-    return !err;
-  }
-
   async function startVoice() {
     setError('');
     const perm = await whileAway(() => requestRecordingPermissionsAsync()).catch(() => null);
@@ -1088,9 +1069,6 @@ export default function Chat() {
             </T>
           </View>
         </Pressable>
-        <IconButton label={`Thumb kiss with ${partner.name}`} onPress={() => setThumbOpen(true)}>
-          <Glyph name="fingerprint" color={c.ink} />
-        </IconButton>
         <IconButton label="Search and saved messages" onPress={() => router.push('/chat-search')}>
           <Glyph name="search" color={c.ink} />
         </IconButton>
@@ -1794,7 +1772,6 @@ export default function Chat() {
       />
       <MessageEffect play={play} />
       <HugScene play={hugPlay} />
-      <ThumbKiss open={thumbOpen} onClose={() => setThumbOpen(false)} name={partner.name} animal={partner.animal} myAnimal={profile.animal} onCall={callForThumb} />
     </SafeAreaView>
   );
 }
