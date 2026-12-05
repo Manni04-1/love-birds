@@ -80,8 +80,11 @@ function meta(html: string, names: string[]): string | null {
   return null;
 }
 
+/** What a web page says about itself: its title, description, site name and picture. */
+export type PageInfo = Preview & { description: string | null };
+
 /** Reads a page's title, site name and picture, the way chat apps show a link. */
-async function fetchPreview(url: string): Promise<Preview | null> {
+export async function readPage(url: string): Promise<PageInfo | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 7000);
   try {
@@ -100,7 +103,8 @@ async function fetchPreview(url: string): Promise<Preview | null> {
         image = null;
       }
     }
-    return { title: title.slice(0, 200), site: meta(html, ['og:site_name']) ?? host, image };
+    const description = meta(html, ['og:description', 'twitter:description', 'description']);
+    return { title: title.slice(0, 200), site: meta(html, ['og:site_name']) ?? host, image, description: description ? description.slice(0, 300) : null };
   } catch {
     return null;
   } finally {
@@ -123,7 +127,8 @@ function useLinkPreview(url: string): Preview | null {
           found = null;
         }
       } else {
-        found = await fetchPreview(url);
+        const page = await readPage(url);
+        found = page ? { title: page.title, site: page.site, image: page.image } : null;
         // Pages that couldn't be read are tried again next time the app opens.
         if (found) AsyncStorage.setItem(KEY(url), JSON.stringify(found)).catch(() => {});
       }

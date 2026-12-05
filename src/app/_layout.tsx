@@ -91,6 +91,7 @@ function Routes() {
         <Stack.Screen name="trip-fund" />
         <Stack.Screen name="recap" />
         <Stack.Screen name="iou" />
+        <Stack.Screen name="soundtrack" />
       </Stack.Protected>
     </Stack>
   );

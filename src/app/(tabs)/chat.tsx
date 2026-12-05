@@ -19,6 +19,7 @@ import { PartnerCard } from '@/components/partner-card';
 import { Photo } from '@/components/photo';
 import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
+import { SongCard } from '@/components/song-card';
 import { StickerArt, StickerPicker } from '@/components/sticker';
 import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
@@ -29,6 +30,7 @@ import { hugFrom, parseSticker } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
 import { burstFor, onlyEmoji } from '@/lib/emoji';
 import { whileAway } from '@/lib/lock';
+import { setVibe, songKey, songLink, useSongs, withoutLink, type Song, type SongInfo } from '@/lib/music';
 import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
 import { MAX_PHOTOS, pickPhotos, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
 import { REACTIONS, useRoom } from '@/lib/room';
@@ -319,7 +321,8 @@ export default function Chat() {
   const [pins, setPins] = useState<Message[]>([]);
   // Which pin the banner shows. Tapping it shows that message, then moves on to the next pin.
   const [pinAt, setPinAt] = useState(0);
-  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string }>();
+  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; listen?: string }>();
+  const music = useSongs(coupleId, userId);
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<Message | null>(null);
   const [scheduling, setScheduling] = useState(false);
@@ -430,6 +433,16 @@ export default function Chat() {
   useEffect(() => {
     if (askedMsg) router.setParams({ msg: undefined });
   }, [askedMsg]);
+
+  // An invite to listen together (or Listen together on Our soundtrack) opens the listening screen.
+  const askedListen = params.listen ?? null;
+  const { openListen } = room;
+  const listenTo = askedListen ? music.songs.find((s) => s.id === askedListen) : undefined;
+  useEffect(() => {
+    if (!askedListen || (!listenTo && !music.loaded)) return;
+    router.setParams({ listen: undefined });
+    if (listenTo) openListen({ id: listenTo.id, key: listenTo.key, url: listenTo.url, title: listenTo.title ?? 'A song', artist: listenTo.artist, cover: listenTo.cover });
+  }, [askedListen, listenTo, music.loaded, openListen]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -588,8 +601,8 @@ export default function Chat() {
   // Redraws the messages when reactions change, a voice note starts or stops loading, an older quoted
   // message arrives, or a message glows after a tapped quote.
   const listExtra = useMemo(
-    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders }),
-    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders],
+    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours }),
+    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours],
   );
   const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at && !covered(m, userId)).map(viewerPhoto), [messages, userId]);
 
@@ -801,6 +814,20 @@ export default function Chat() {
       setError(friendlyError(e));
       return false;
     }
+  }
+
+  async function vibe(song: Song, v: 'repeat' | 'skip' | null) {
+    music.patch(song.id, { vibe: v });
+    if (v === 'repeat') room.sendHearts('🔥');
+    const err = await setVibe(song.id, v);
+    if (err) {
+      music.patch(song.id, { vibe: song.vibe });
+      showNote(friendlyError(err));
+    }
+  }
+
+  function listenTogether(song: Song, info: SongInfo) {
+    room.openListen({ id: song.id, key: song.key, url: song.url, title: info.title, artist: info.artist, cover: info.cover });
   }
 
   async function toggleHeart(m: Message) {
@@ -1232,7 +1259,11 @@ export default function Chat() {
               // Just sent, or just arrived and not read yet: loud ones shake, whispers fade in, emoji bounce.
               const fresh = !unsent && ((!mine && !m.read_at) || now() - new Date(sentAt(m)).getTime() < 15_000);
               const bare = isSticker || !!talk || !!big || !!hug;
-              const link = !m.unsent_at && !album && !talk && !big ? firstLink(caption) : null;
+              // A song link draws as a song card instead of a link preview, without repeating the link as text.
+              const songUrl = !m.unsent_at && !album && !talk && !big && !hidden ? songLink(caption) : null;
+              const song = songUrl ? (music.byKey.get(songKey(songUrl)) ?? null) : null;
+              const link = !songUrl && !m.unsent_at && !album && !talk && !big ? firstLink(caption) : null;
+              const shownCaption = songUrl ? withoutLink(caption, songUrl) : caption;
               const look = unsent || bare ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
               const onAccent = mine && !unsent && !bare;
               const textColor = look ? bubbleInk(look, dark).text : onAccent ? c.onAccent : c.ink;
@@ -1335,14 +1366,27 @@ export default function Chat() {
                     <TalkCardBubble level={talk} text={m.body ?? ''} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
                   ) : big ? (
                     <BigEmoji text={m.body ?? ''} count={big} fresh={fresh} />
-                  ) : caption ? (
+                  ) : shownCaption ? (
                     <LinkedText
-                      text={caption}
+                      text={shownCaption}
                       color={textColor}
                       style={[{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }, tone ? toneText(tone) : null]}
                     />
                   ) : null}
                   {link ? <LinkPreview url={link} ink={textColor} fine={fineColor} /> : null}
+                  {songUrl ? (
+                    <SongCard
+                      url={songUrl}
+                      song={song}
+                      mine={mine}
+                      partnerName={partner.name}
+                      ours={!!song && music.ours?.id === song.id}
+                      ink={textColor}
+                      fine={fineColor}
+                      onVibe={(v) => song && vibe(song, v)}
+                      onListen={(info) => song && listenTogether(song, info)}
+                    />
+                  ) : null}
                 </>
               );
               const older = rows[index + 1]?.m;

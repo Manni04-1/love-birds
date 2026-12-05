@@ -19,6 +19,7 @@ import { gestureFor } from '@/content/gestures';
 import { saveMood, useCheckins, useDailyPhotos, useGestureDone, useMoods, useNudges } from '@/lib/daily';
 import { addDays, dayNumber, daysBetween, greeting, longDate, parseISODate, shortDate, toISODate, today } from '@/lib/dates';
 import { ago, latestActivity, loadLastMessageFrom, loadLookBack, loadWaiting, useHomeLayout, useSeen, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
+import { songLine, useNowPlaying } from '@/lib/music';
 import { loadUpcoming, type Occurrence } from '@/lib/plans';
 import { guiltLevel, useIous } from '@/lib/iou';
 import { useQuestions } from '@/lib/questions';
@@ -102,6 +103,7 @@ export default function Home() {
   const room = useRoom();
   const coupleId = ctx?.couple.id;
   const userId = ctx?.userId;
+  const playing = useNowPlaying(coupleId, userId);
   const partnerId = ctx?.partner.id;
   const partnerName = ctx?.partner.name ?? '';
   const { today: q, reload: reloadQuestions } = useQuestions(userId, 0);
@@ -213,7 +215,13 @@ export default function Home() {
     hs.theirSafe && { at: hs.theirSafe.created_at, text: 'got home safe' },
     lastMessage && { at: lastMessage, text: 'sent you a message' },
   ]);
-  const nowLine = room.partnerOnline
+  // What they're listening to beats what they last did.
+  const listening = playing.theirs ? `🎧 ${songLine(playing.theirs)}` : null;
+  const nowLine = listening
+    ? room.partnerOnline
+      ? `Here now · ${listening}`
+      : listening
+    : room.partnerOnline
     ? activity && now - new Date(activity.at).getTime() < 3600000
       ? `Here now · ${activity.text} ${ago(activity.at, now)}`
       : 'Here in the app now'

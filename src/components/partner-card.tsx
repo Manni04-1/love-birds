@@ -3,11 +3,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, Modal, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
 
 import { HeartBurst } from '@/components/daily';
+import { openLink } from '@/components/links';
+import { Cover } from '@/components/listen-together';
 import { Hero, heroInk, useReducedMotion } from '@/components/hero';
 import { Avatar, Button, Glyph, Row, T } from '@/components/ui';
 import { ANIMALS } from '@/content/animals';
 import { heartbeat, type Mood } from '@/lib/daily';
 import { addDays, dayLabel, daysBetween, parseISODate, toISODate, today } from '@/lib/dates';
+import { isFresh, songLine, type NowPlaying } from '@/lib/music';
 import { loadQuestions } from '@/lib/questions';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -15,7 +18,7 @@ import { alpha, isThemeName, mix, radius, space, THEMES, useColors, useThemeName
 import type { Answer } from '@/lib/types';
 
 type Said = { day: string; question: string; body: string };
-type Info = { mood: Mood | null; thoughts: number; said: Said[] };
+type Info = { mood: Mood | null; thoughts: number; said: Said[]; playing: NowPlaying | null };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
@@ -34,15 +37,19 @@ function daysToBirthday(iso: string): number {
 /** Your partner's mood today, how often they've thought of you, and the answers of theirs you can already see. */
 async function loadInfo(coupleId: string, partnerId: string): Promise<Info> {
   const day = toISODate(today());
-  const [moods, nudges, answers, questions] = await Promise.all([
+  const [moods, nudges, answers, questions, playing] = await Promise.all([
     supabase.from('moods').select('user_id, day, emoji, word, updated_at').eq('couple_id', coupleId).eq('day', day),
     supabase.from('nudges').select('from_user').eq('couple_id', coupleId).gte('created_at', today().toISOString()),
     supabase.rpc('get_answers', { p_from: toISODate(addDays(today(), -180)), p_to: day }),
     loadQuestions(),
+    // Missing until music.sql has run: then it's just not shown.
+    supabase.from('now_playing').select('*').eq('user_id', partnerId).maybeSingle(),
   ]);
+  const np = (playing.data as NowPlaying | null) ?? null;
   const text = new Map(questions.map((q) => [q.id, q.text]));
   return {
     mood: ((moods.data ?? []) as Mood[]).find((m) => m.user_id === partnerId) ?? null,
+    playing: isFresh(np) ? np : null,
     thoughts: ((nudges.data ?? []) as { from_user: string }[]).filter((n) => n.from_user === partnerId).length,
     // Your partner's answers show only once you've answered the same question, so this never gives one away.
     said: ((answers.data ?? []) as Answer[]).flatMap((a) => {
@@ -261,6 +268,34 @@ export function PartnerCard({ open, onClose, onNudge }: { open: boolean; onClose
                 </T>
               )}
             </Panel>
+
+            {info?.playing && (
+              <Pressable
+                onPress={() => info.playing?.url && openLink(info.playing.url)}
+                disabled={!info.playing.url}
+                accessibilityRole={info.playing.url ? 'link' : undefined}
+                accessibilityLabel={`${partner.name} is listening to ${songLine(info.playing)}${info.playing.url ? '. Tap to play it' : ''}`}>
+                <Panel>
+                  <T variant="small" style={{ fontWeight: '800' }} color={mix(c.accent, c.ink, 0.3)}>
+                    {`🎧 ${partner.name} is listening to`}
+                  </T>
+                  <Row gap={space.md}>
+                    <Cover uri={info.playing.cover} size={52} round={8} />
+                    <View style={{ flex: 1 }}>
+                      <T variant="strong" numberOfLines={2}>
+                        {info.playing.title}
+                      </T>
+                      {info.playing.artist ? (
+                        <T variant="small" muted numberOfLines={1}>
+                          {info.playing.artist}
+                        </T>
+                      ) : null}
+                    </View>
+                    {info.playing.url ? <Glyph name="play" color={c.accent} size={24} /> : null}
+                  </Row>
+                </Panel>
+              </Pressable>
+            )}
 
             {said && (
               <Panel>

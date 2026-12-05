@@ -6,6 +6,15 @@ import { heartbeat } from './daily';
 import { BURSTS } from './emoji';
 import { supabase } from './supabase';
 
+/** A song you listen to together. */
+export type ListenSong = { id: string; key: string; url: string; title: string; artist: string | null; cover: string | null };
+
+/**
+ * A word about listening together. here: on the listening screen for a song (sent every few seconds),
+ * ready or not. go: count down and press play. again: back to getting ready. bye: left.
+ */
+export type ListenSignal = { step: 'here' | 'go' | 'again' | 'bye'; song: ListenSong; ready?: boolean };
+
 /** Where your partner's thumb is on a thumb kiss: x and y from 0 to 1 across their screen. */
 export type ThumbTouch = { open: boolean; down: boolean; x: number; y: number };
 
@@ -32,6 +41,17 @@ type Room = {
   sendThumb: (t: ThumbTouch) => void;
   /** Hear where your partner's thumb is. Returns a function that stops listening. */
   listenThumb: (cb: (t: ThumbTouch) => void) => () => void;
+  /** The song you've got the listening screen open for, if any. */
+  listenSong: ListenSong | null;
+  /** Opens the listening screen for a song. */
+  openListen: (song: ListenSong) => void;
+  closeListen: () => void;
+  /** Your partner has the listening screen open, and for which song. */
+  partnerListen: { song: ListenSong; ready: boolean } | null;
+  /** Tell your partner's phone about listening together. */
+  sendListen: (s: ListenSignal) => void;
+  /** Hear about listening together from your partner. Returns a function that stops listening. */
+  onListen: (cb: (s: ListenSignal) => void) => () => void;
 };
 
 /** The chat reactions. Each one floats up both screens when you pick it. */
@@ -59,7 +79,28 @@ const RoomContext = createContext<Room>({
   partnerThumb: false,
   sendThumb: () => {},
   listenThumb: () => () => {},
+  listenSong: null,
+  openListen: () => {},
+  closeListen: () => {},
+  partnerListen: null,
+  sendListen: () => {},
+  onListen: () => () => {},
 });
+
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/** A song from your partner's phone, checked over: only https links. */
+function songFrom(v: unknown): ListenSong | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const url = text(o.url, 600);
+  if (!url.startsWith('https://') || !text(o.key, 600)) return null;
+  const cover = text(o.cover, 1000);
+  return { id: text(o.id, 64), key: text(o.key, 600), url, title: text(o.title, 200) || 'A song', artist: text(o.artist, 200) || null, cover: cover.startsWith('https://') ? cover : null };
+}
+
+/** How long your partner counts as on the listening screen after the last word from their phone. */
+const LISTEN_QUIET = 11000;
 
 /**
  * A live connection between your two phones while the app is open: whether your
@@ -77,6 +118,10 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
   const [partnerThumb, setPartnerThumb] = useState(false);
   const thumbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbListeners = useRef(new Set<(t: ThumbTouch) => void>());
+  const [listenSong, setListenSong] = useState<ListenSong | null>(null);
+  const [partnerListen, setPartnerListen] = useState<{ song: ListenSong; ready: boolean } | null>(null);
+  const listenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listenListeners = useRef(new Set<(s: ListenSignal) => void>());
 
   useEffect(() => {
     if (!coupleId || !userId) return;
@@ -92,14 +137,32 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
       typingTimer.current = null;
       setPartnerTyping(false);
     };
+    const clearListen = () => {
+      if (listenTimer.current) clearTimeout(listenTimer.current);
+      listenTimer.current = null;
+      setPartnerListen(null);
+    };
     ch.on('presence', { event: 'sync' }, () => {
       const here = Object.keys(ch.presenceState()).some((k) => k !== userId);
       setPartnerOnline(here);
       if (!here) {
         clearTyping();
         clearThumb();
+        clearListen();
       }
     })
+      .on('broadcast', { event: 'listen' }, ({ payload }) => {
+        if (!payload || payload.from === userId) return;
+        const song = songFrom(payload.song);
+        const step = payload.step;
+        if (!song || (step !== 'here' && step !== 'go' && step !== 'again' && step !== 'bye')) return;
+        const signal: ListenSignal = { step, song, ready: !!payload.ready };
+        listenListeners.current.forEach((cb) => cb(signal));
+        if (step === 'bye') return clearListen();
+        setPartnerListen((prev) => ({ song, ready: step === 'here' ? !!payload.ready : step === 'go' ? true : step === 'again' ? false : (prev?.ready ?? false) }));
+        if (listenTimer.current) clearTimeout(listenTimer.current);
+        listenTimer.current = setTimeout(clearListen, LISTEN_QUIET);
+      })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         if (payload?.from === userId) return;
         if (!payload?.on) return clearTyping();
@@ -134,6 +197,7 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
       sub.remove();
       clearTyping();
       clearThumb();
+      clearListen();
       channel.current = null;
       supabase.removeChannel(ch);
     };
@@ -180,9 +244,45 @@ export function RoomProvider({ coupleId, userId, children }: { coupleId: string 
     };
   }, []);
 
+  const sendListen = useCallback(
+    (sig: ListenSignal) => {
+      channel.current?.send({ type: 'broadcast', event: 'listen', payload: { from: userId, ...sig } });
+    },
+    [userId],
+  );
+
+  const onListen = useCallback((cb: (s: ListenSignal) => void) => {
+    const set = listenListeners.current;
+    set.add(cb);
+    return () => {
+      set.delete(cb);
+    };
+  }, []);
+
+  const openListen = useCallback((song: ListenSong) => setListenSong(song), []);
+  const closeListen = useCallback(() => setListenSong(null), []);
+
   const value = useMemo(
-    () => ({ partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji, floatHere, partnerThumb, sendThumb, listenThumb }),
-    [partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji, floatHere, partnerThumb, sendThumb, listenThumb],
+    () => ({
+      partnerOnline,
+      partnerTyping,
+      typing,
+      stopTyping,
+      sendHearts,
+      hearts,
+      heartsEmoji,
+      floatHere,
+      partnerThumb,
+      sendThumb,
+      listenThumb,
+      listenSong,
+      openListen,
+      closeListen,
+      partnerListen,
+      sendListen,
+      onListen,
+    }),
+    [partnerOnline, partnerTyping, typing, stopTyping, sendHearts, hearts, heartsEmoji, floatHere, partnerThumb, sendThumb, listenThumb, listenSong, openListen, closeListen, partnerListen, sendListen, onListen],
   );
   return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
 }
