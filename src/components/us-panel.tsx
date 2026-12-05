@@ -458,6 +458,7 @@ export function UsPanel() {
           <Tile emoji="✈️" title="Trip fund" sub="Save up together for a dream" onPress={() => router.push('/trip-fund')} />
           <Tile emoji="⏳" title="Time capsule" sub="A letter that stays sealed until the day you pick" onPress={() => router.push('/letters')} />
           <Tile emoji="📊" title="Monthly recap" sub="Your month together, in numbers" onPress={() => router.push('/recap')} />
+          <Tile emoji="🎶" title="Our soundtrack" sub="Every song you've sent each other, and our song" onPress={() => router.push('/soundtrack')} />
         </View>
       </View>
       {fund && <FundCard fund={fund.fund} total={fund.total} />}

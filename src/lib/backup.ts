@@ -71,6 +71,7 @@ const TABLES: { table: string; order: string[]; couple?: false }[] = [
   { table: 'idea_swipes', order: ['idea_id'] },
   { table: 'date_matches', order: ['idea_id'] },
   { table: 'live_rounds', order: ['id'] },
+  { table: 'songs', order: ['created_at', 'id'] },
 ];
 
 const ALL_DAYS = { p_from: '2000-01-01', p_to: '2999-12-31' };
