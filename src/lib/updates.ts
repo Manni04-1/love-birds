@@ -9,12 +9,13 @@ const CHECK_EVERY_MS = 10 * 60 * 1000;
 /** True in the installed app. False in Expo Go and while developing. */
 export const updatesEnabled = Updates.isEnabled && !__DEV__;
 
-/** "1.0.0", plus the date of the update the app is running, if any. */
+/** "1.0.0", plus when the update the app is running was sent out, if any, to the minute. */
 export function versionLabel(): string {
   const version = Constants.expoConfig?.version ?? '';
   if (!updatesEnabled || Updates.isEmbeddedLaunch || !Updates.createdAt) return version;
   const day = Updates.createdAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return `${version}, updated ${day}`;
+  const time = Updates.createdAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `${version}, updated ${day} ${time}`;
 }
 
 /** Downloads a newer version if there is one. Resolves true when one is ready to restart into. */

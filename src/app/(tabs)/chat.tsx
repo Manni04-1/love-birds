@@ -601,6 +601,24 @@ export default function Chat() {
   const rows = useMemo(() => toRows(messages), [messages]);
   // Redraws the messages when reactions change, a voice note starts or stops loading, an older quoted
   // message arrives, or a message glows after a tapped quote.
+  // A song you just sent (or that just arrived) reaches Our soundtrack a moment after its message. If
+  // the live update about it doesn't come, look again once, so its card gets its buttons.
+  const askedSongs = useRef(new Set<string>());
+  const { reload: reloadSongs, loaded: songsLoaded, byKey: songsByKey } = music;
+  useEffect(() => {
+    if (!songsLoaded) return;
+    const missing = messages
+      .filter((m) => !m.unsent_at && !m.secret)
+      .map((m) => songLink(m.body))
+      .filter((u): u is string => !!u && !songsByKey.has(songKey(u)) && !askedSongs.current.has(songKey(u)));
+    if (!missing.length) return;
+    const t = setTimeout(() => {
+      missing.forEach((u) => askedSongs.current.add(songKey(u)));
+      reloadSongs();
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [messages, songsLoaded, songsByKey, reloadSongs]);
+
   const listExtra = useMemo(
     () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours }),
     [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours],
