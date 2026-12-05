@@ -4,13 +4,14 @@ import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, PanResponder, Pressable, ScrollView, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, PanResponder, Pressable, ScrollView, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { useReducedMotion } from '@/components/hero';
 import { ChatIou } from '@/components/iou';
 import { Composer, type ComposerHandle } from '@/components/composer';
+import { KeyboardPad } from '@/components/keyboard-pad';
 import { firstLink, LinkedText, LinkPreview } from '@/components/links';
 import { BigEmoji, HugBadge, HugScene, isTone, Scratch, toneText, ToneIn, TONES, type HugPlay, type Tone } from '@/components/chat-fun';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
@@ -1185,9 +1186,9 @@ export default function Chat() {
       {/*
         On iPhone the tab bar floats over the screen, so the composer leaves room for it, and that room
         can sit behind the keyboard too. On Android the screen already ends above the tab bar, so the
-        composer sits right on it (tabBarInset is 0) and the message box rests just above the keyboard.
+        composer sits right on it (tabBarInset is 0), and KeyboardPad lifts it exactly above the keyboard.
       */}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-tabBarInset}>
+      <KeyboardPad style={{ flex: 1 }} iosOffset={-tabBarInset}>
         {/* The chat, with a button back down to the newest message once you scroll up. */}
         <View style={{ flex: 1 }}>
           <FlatList
@@ -1662,7 +1663,7 @@ export default function Chat() {
             />
           </>
         )}
-      </KeyboardAvoidingView>
+      </KeyboardPad>
 
       <Sheet open={!!menu} onClose={() => setMenu(null)}>
         {menu && (
