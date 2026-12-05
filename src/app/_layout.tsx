@@ -10,12 +10,11 @@ import { Fredoka_600SemiBold } from '@expo-google-fonts/fredoka/600SemiBold';
 import { Fredoka_700Bold } from '@expo-google-fonts/fredoka/700Bold';
 import { Kalam_700Bold } from '@expo-google-fonts/kalam/700Bold';
 import { useFonts } from 'expo-font';
-import { preventScreenCaptureAsync } from 'expo-screen-capture';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, type ReactNode } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AppLock } from '@/components/app-lock';
@@ -28,10 +27,6 @@ import { useAppUpdates } from '@/lib/updates';
 
 SplashScreen.preventAutoHideAsync();
 installProblemReports();
-
-// What you share stays between you two: screenshots and screen recordings of the app come out black,
-// and the app shows blank in the phone's recent apps. Always on, from the very first screen.
-if (Platform.OS === 'android') preventScreenCaptureAsync('private').catch(() => {});
 
 /** If a screen breaks, say so and offer to try again, instead of the app closing. */
 export const ErrorBoundary = Oops;
