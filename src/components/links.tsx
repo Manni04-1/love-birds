@@ -88,7 +88,11 @@ export async function readPage(url: string): Promise<PageInfo | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 7000);
   try {
-    const res = await fetch(url, { signal: stop.signal, headers: { Accept: 'text/html' } });
+    // Some sites (Spotify among them) only describe a page to something that looks like a browser.
+    const res = await fetch(url, {
+      signal: stop.signal,
+      headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' },
+    });
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('html')) return null;
     const html = (await res.text()).slice(0, 400_000);
     const title = meta(html, ['og:title', 'twitter:title']) ?? (/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ? decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)![1]) : null);

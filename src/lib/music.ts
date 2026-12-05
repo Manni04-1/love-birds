@@ -135,24 +135,22 @@ export async function lookUpSong(url: string): Promise<SongInfo | null> {
       };
     }
   }
-  const page = await readPage(url);
   if (service === 'spotify') {
-    // Spotify describes a song as "Artist · Song · 2024", sometimes after "Listen to … on Spotify."
+    // Spotify's own lookup gives the name and cover reliably. The artist only shows on the song's page,
+    // as "Artist · Song · 2024", sometimes after "Listen to … on Spotify."
+    const [o, page] = await Promise.all([json(`https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`), readPage(url)]);
     const parts = (page?.description ?? '')
       .replace(/^.*?on Spotify\.\s*/i, '')
       .split(/\s+·\s+/)
       .map((p) => p.replace(/\.$/, '').trim())
       .filter((p) => p && !/^(song|single|album|ep|playlist|podcast|episode)$/i.test(p) && !/^\d{4}$/.test(p));
-    let title = page?.title ?? null;
-    let cover = https(page?.image ?? null);
-    if (!title) {
-      const o = await json(`https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`);
-      title = str(o?.title);
-      cover = cover ?? https(str(o?.thumbnail_url));
-    }
+    const pageTitle = page && !/^spotify\b/i.test(page.title) ? page.title.replace(/\s*[-|]\s*(song|single|album)?\s*by .*$/i, '').replace(/\s*\|\s*Spotify$/i, '') : null;
+    const title = str(o?.title) ?? pageTitle;
     if (!title) return null;
-    return { title: tidy(title).slice(0, 200), artist: parts[0]?.slice(0, 200) ?? null, cover };
+    const artist = parts[0] && parts[0] !== title ? parts[0] : null;
+    return { title: tidy(title).slice(0, 200), artist: artist?.slice(0, 200) ?? null, cover: https(str(o?.thumbnail_url)) ?? https(page?.image ?? null) };
   }
+  const page = await readPage(url);
   if (!page) return null;
   // Apple Music: "Song by Artist on Apple Music". SoundCloud: "Stream Song by Artist".
   const t = page.title
