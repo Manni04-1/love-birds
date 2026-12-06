@@ -22,6 +22,7 @@ import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { SongCard } from '@/components/song-card';
 import { StickerArt, StickerPicker } from '@/components/sticker';
+import { DailyCardBubble, dailySnippet } from '@/components/daily-card';
 import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { TypingCritter } from '@/components/typing-critter';
@@ -59,6 +60,7 @@ const snippet = (m: Message | undefined, me: string | undefined) => {
   if (m.unsent_at) return 'Unsent message';
   if (covered(m, me)) return m.image_path ? '🙈 Secret photo' : '🙈 Secret message';
   if (hugFrom(m.sticker)) return '🤗 Hug';
+  if (m.body && m.daily_day) return dailySnippet(m.body);
   if (m.body) return isTalkLevel(m.talk_card) ? `${levelInfo(m.talk_card).emoji} ${m.body}` : m.body;
   const sticker = parseSticker(m.sticker);
   if (sticker) return `${sticker.emoji} Sticker: ${sticker.text}`;
@@ -322,7 +324,7 @@ export default function Chat() {
   const [pins, setPins] = useState<Message[]>([]);
   // Which pin the banner shows. Tapping it shows that message, then moves on to the next pin.
   const [pinAt, setPinAt] = useState(0);
-  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; listen?: string }>();
+  const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; talk?: string; listen?: string }>();
   const music = useSongs(coupleId, userId);
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<Message | null>(null);
@@ -434,6 +436,19 @@ export default function Chat() {
   useEffect(() => {
     if (askedMsg) router.setParams({ msg: undefined });
   }, [askedMsg]);
+
+  // A daily question's "Tell me more" opens the chat at the card it sent, with the keyboard up to add a line.
+  const askedTalk = params.talk ?? null;
+  const [seenTalk, setSeenTalk] = useState<string | null>(null);
+  if (askedTalk !== seenTalk) {
+    setSeenTalk(askedTalk);
+    if (askedTalk) setWantMsg(askedTalk);
+  }
+  useEffect(() => {
+    if (!askedTalk) return;
+    router.setParams({ talk: undefined });
+    setTimeout(() => composer.current?.focus(), 600);
+  }, [askedTalk]);
 
   // An invite to listen together (or Listen together on Our soundtrack) opens the listening screen.
   const askedListen = params.listen ?? null;
@@ -1272,16 +1287,19 @@ export default function Chat() {
               const isSticker = !!m.sticker && !unsent && !hug;
               // A talk deck card draws its own card instead of a bubble.
               const talk = !unsent && isTalkLevel(m.talk_card) ? m.talk_card : null;
+              // So does a daily question sent to talk about.
+              const daily = !unsent && !talk && m.daily_day && m.body ? m.daily_day : null;
+              const card = !!talk || !!daily;
               // One to three emoji on their own show big, with no bubble.
-              const big = !unsent && !talk && !album && !hidden && !m.image_path && !m.reply_to && !m.quote_photo ? onlyEmoji(m.body).length : 0;
-              const tone = !unsent && !talk && !big && isTone(m.tone) ? m.tone : null;
+              const big = !unsent && !card && !album && !hidden && !m.image_path && !m.reply_to && !m.quote_photo ? onlyEmoji(m.body).length : 0;
+              const tone = !unsent && !card && !big && isTone(m.tone) ? m.tone : null;
               // Just sent, or just arrived and not read yet: loud ones shake, whispers fade in, emoji bounce.
               const fresh = !unsent && ((!mine && !m.read_at) || now() - new Date(sentAt(m)).getTime() < 15_000);
-              const bare = isSticker || !!talk || !!big || !!hug;
+              const bare = isSticker || card || !!big || !!hug;
               // A song link draws as a song card instead of a link preview, without repeating the link as text.
-              const songUrl = !m.unsent_at && !album && !talk && !big && !hidden ? songLink(caption) : null;
+              const songUrl = !m.unsent_at && !album && !card && !big && !hidden ? songLink(caption) : null;
               const song = songUrl ? (music.byKey.get(songKey(songUrl)) ?? null) : null;
-              const link = !songUrl && !m.unsent_at && !album && !talk && !big ? firstLink(caption) : null;
+              const link = !songUrl && !m.unsent_at && !album && !card && !big ? firstLink(caption) : null;
               const shownCaption = songUrl ? withoutLink(caption, songUrl) : caption;
               const look = unsent || bare ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
               const onAccent = mine && !unsent && !bare;
@@ -1383,6 +1401,8 @@ export default function Chat() {
                   {m.audio_path ? <VoiceNote voice={voice} id={m.id} path={m.audio_path} ms={m.audio_ms} ink={textColor} fine={fineColor} /> : null}
                   {talk ? (
                     <TalkCardBubble level={talk} text={m.body ?? ''} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
+                  ) : daily ? (
+                    <DailyCardBubble day={daily} body={m.body ?? ''} myName={profile.name} senderName={mine ? profile.name : partner.name} mine={mine} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
                   ) : big ? (
                     <BigEmoji text={m.body ?? ''} count={big} fresh={fresh} />
                   ) : shownCaption ? (
@@ -1722,7 +1742,7 @@ export default function Chat() {
                   }}
                 />
               ) : null}
-              {menuEditable && menu.body && !menu.talk_card ? <MenuRow icon="edit" label="Change message" onPress={() => startEdit(menu)} /> : null}
+              {menuEditable && menu.body && !menu.talk_card && !menu.daily_day ? <MenuRow icon="edit" label="Change message" onPress={() => startEdit(menu)} /> : null}
               {menuEditable ? <MenuRow icon="trash" label={waiting(menu) ? 'Cancel sending' : 'Unsend'} danger onPress={() => unsend(menu)} /> : null}
             </View>
             {menuMine && !menuEditable ? <T variant="fine">You can change or unsend a message for 15 minutes after sending it.</T> : null}

@@ -4,8 +4,10 @@ import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { dailyBody, sendDailyToChat } from '@/components/daily-card';
 import { Avatar, Button, Card, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
-import { clockLabel, dayLabel, today } from '@/lib/dates';
+import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
+import { go } from '@/lib/go';
 import { refreshQuestionReminder } from '@/lib/notifications';
 import { useQuestions, type DayAnswers } from '@/lib/questions';
 import { useCouple } from '@/lib/session';
@@ -21,6 +23,30 @@ export default function QuestionScreen() {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const coupleId = ctx?.couple.id;
+  // The days already sent to the chat to talk about, and the card each one sent.
+  const [inChat, setInChat] = useState<Map<string, string>>(() => new Map());
+  const loadInChat = useCallback(async () => {
+    if (!coupleId) return;
+    const { data, error: err } = await supabase
+      .from('messages')
+      .select('id, daily_day')
+      .eq('couple_id', coupleId)
+      .gte('daily_day', toISODate(addDays(today(), -14)))
+      .is('unsent_at', null)
+      .order('created_at', { ascending: false });
+    // Until daily-talk.sql has been run there's no daily_day, and nothing shows as sent.
+    if (err) return;
+    const map = new Map<string, string>();
+    for (const m of (data ?? []) as { id: string; daily_day: string }[]) if (!map.has(m.daily_day)) map.set(m.daily_day, m.id);
+    setInChat(map);
+  }, [coupleId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadInChat();
+    }, [loadInChat]),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -166,6 +192,14 @@ export default function QuestionScreen() {
                   </View>
                 </Row>
               </Card>
+              {q.mine.body && q.partner?.body && q.question ? (
+                <TalkAboutIt
+                  day={q.day}
+                  sentId={inChat.get(q.day)}
+                  coupleId={couple.id}
+                  body={() => dailyBody(q.question!.text, [{ name: profile.name, body: q.mine!.body! }, { name: partner.name, body: q.partner!.body! }])}
+                />
+              ) : null}
               <T variant="fine">A new question arrives tomorrow.</T>
             </>
           )}
@@ -176,7 +210,7 @@ export default function QuestionScreen() {
             </T>
           )}
           {past.map((p) => (
-            <PastQuestion key={p.day} entry={p} partnerName={partner.name} coupleId={couple.id} onAnswered={reload} />
+            <PastQuestion key={p.day} entry={p} myName={profile.name} partnerName={partner.name} coupleId={couple.id} sentId={inChat.get(p.day)} onAnswered={reload} />
           ))}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -185,7 +219,21 @@ export default function QuestionScreen() {
 }
 
 /** An earlier day's question. A day you missed in the last week can still be answered, which unlocks your partner's answer too. */
-function PastQuestion({ entry: p, partnerName, coupleId, onAnswered }: { entry: DayAnswers; partnerName: string; coupleId: string; onAnswered: () => Promise<void> | void }) {
+function PastQuestion({
+  entry: p,
+  myName,
+  partnerName,
+  coupleId,
+  sentId,
+  onAnswered,
+}: {
+  entry: DayAnswers;
+  myName: string;
+  partnerName: string;
+  coupleId: string;
+  sentId?: string;
+  onAnswered: () => Promise<void> | void;
+}) {
   const c = useColors();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -225,6 +273,15 @@ function PastQuestion({ entry: p, partnerName, coupleId, onAnswered }: { entry: 
         </T>
         {p.partner?.body ?? (p.partner ? `Answered. Answer this one to see it.` : 'No answer')}
       </T>
+      {p.mine?.body && p.partner?.body && p.question ? (
+        <TalkAboutIt
+          day={p.day}
+          sentId={sentId}
+          coupleId={coupleId}
+          small
+          body={() => dailyBody(p.question!.text, [{ name: myName, body: p.mine!.body! }, { name: partnerName, body: p.partner!.body! }])}
+        />
+      ) : null}
       {canAnswer && !open ? (
         <Button title="Answer it now" variant="outline" onPress={() => setOpen(true)} style={{ marginTop: space.sm, alignSelf: 'flex-start', minHeight: 38, paddingHorizontal: space.md }} />
       ) : null}
@@ -242,5 +299,38 @@ function PastQuestion({ entry: p, partnerName, coupleId, onAnswered }: { entry: 
         </View>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * "Tell me more": sends the question and both answers into the chat as a card that nudges your partner
+ * to say more, then opens the chat ready to add your own line. Once sent, the button opens that card instead.
+ */
+function TalkAboutIt({ day, sentId, coupleId, body, small }: { day: string; sentId?: string; coupleId: string; body: () => string; small?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function send() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const { id, error: err } = await sendDailyToChat(coupleId, day, body());
+    setBusy(false);
+    if (err) return setError(friendlyError(err));
+    if (id) go({ pathname: '/chat', params: { talk: id } });
+    else go('/chat');
+  }
+
+  return (
+    <View style={{ gap: 4, marginTop: small ? space.sm : 0 }}>
+      <Button
+        title={sentId ? '💬 Open it in chat' : '👀 Tell me more'}
+        variant="outline"
+        loading={busy}
+        onPress={sentId ? () => go({ pathname: '/chat', params: { msg: sentId } }) : send}
+        style={small ? { alignSelf: 'flex-start', minHeight: 38, paddingHorizontal: space.md } : undefined}
+      />
+      <ErrorText>{error}</ErrorText>
+    </View>
   );
 }
