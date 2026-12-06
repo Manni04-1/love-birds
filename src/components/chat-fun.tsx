@@ -176,7 +176,7 @@ export function Scratch({ label, onReveal, children, look = 'foil' }: { label: s
   const steam = look === 'steam';
   // Foil is a checker of the accent colour. Steam is a soft grey-white mist, like a fogged-up mirror.
   const light = steam ? '#E6ECF1' : mix(c.accent, '#FFFFFF', 0.07);
-  const dark = steam ? '#DCE3E9' : c.accent;
+  const dark = steam ? '#E0E6EB' : c.accent;
   const tiles: ReactNode[] = [];
   for (let i = 0; i < total; i++) {
     if (gone.has(i)) continue;
