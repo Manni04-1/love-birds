@@ -91,6 +91,8 @@ export type Message = {
   effect?: string | null;
   /** A talk deck card sent into the chat: its deck (light, deep, flirty or erotic). The question is the body. */
   talk_card?: string | null;
+  /** A daily question sent into the chat to talk about: the day it was for. The question and both answers are the body. */
+  daily_day?: string | null;
   /** Said loud (big and shaking) or whispered (small and fading in). */
   tone?: string | null;
   /** Arrives covered, and your partner scratches it off to see it. */
