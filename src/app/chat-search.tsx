@@ -20,7 +20,7 @@ type Tab = 'search' | 'saved';
 
 const clock = () => Date.now();
 const sentAt = (m: Message) => m.deliver_at ?? m.created_at;
-const COLUMNS = 'id, sender_id, body, image_path, sticker, audio_path, hearted, created_at, deliver_at, unsent_at, secret, revealed_at';
+const COLUMNS = 'id, sender_id, body, image_path, sticker, audio_path, hearted, created_at, deliver_at, unsent_at, secret, revealed_at, spicy';
 
 /** "Today at 9:40 PM" or "3 Nov 2026 at 9:40 PM". */
 function when(m: Message) {
@@ -63,8 +63,8 @@ function Highlighted({ text, term }: { text: string; term: string }) {
   );
 }
 
-/** A secret your partner sent that you haven't scratched off in the chat yet: search doesn't give it away. */
-const secretFor = (m: Message, me: string | undefined) => !!m.secret && !m.revealed_at && m.sender_id !== me;
+/** A secret your partner sent that you haven't scratched off in the chat yet, or any spicy photo: search doesn't give it away. */
+const secretFor = (m: Message, me: string | undefined) => !!m.spicy || (!!m.secret && !m.revealed_at && m.sender_id !== me);
 
 /** Search your chat, and see every message either of you hearted. */
 export default function ChatSearch() {

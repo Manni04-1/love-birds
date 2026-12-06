@@ -144,7 +144,9 @@ export default function Memories() {
     for (const p of (daily.data ?? []) as { day: string; user_id: string; photo_path: string | null; caption: string | null }[]) {
       if (p.photo_path) out.push({ key: `d-${p.day}-${p.user_id}`, path: p.photo_path, caption: p.caption, day: p.day, source: 'daily', note: `Photo of the day · ${shortDate(p.day)}` });
     }
-    for (const m of (chat.data ?? []) as { id: string; image_path: string; created_at: string; sender_id: string; secret?: boolean | null; revealed_at?: string | null }[]) {
+    for (const m of (chat.data ?? []) as { id: string; image_path: string; created_at: string; sender_id: string; secret?: boolean | null; revealed_at?: string | null; spicy?: string | null }[]) {
+      // Spicy photos stay in the chat, never in Memories.
+      if (m.spicy) continue;
       // A secret photo your partner sent stays out of the album until you've scratched it off in the chat.
       if (m.secret && !m.revealed_at && m.sender_id !== userId0) continue;
       const day = toISODate(new Date(m.created_at));

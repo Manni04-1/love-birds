@@ -168,6 +168,8 @@ async function gather(coupleId: string, stopped: () => boolean, onStep: (done: n
   const run = async (key: string, load: () => Promise<Row[]>) => {
     try {
       data[key] = await load();
+      // Spicy photos never go into a backup: their messages are kept, without the photo.
+      if (key === 'messages') data[key] = data[key].map((m) => (m.spicy ? { ...m, image_path: null } : m));
     } catch (e) {
       if (!notSetUp(e)) throw e;
       data[key] = [];
@@ -280,6 +282,7 @@ function chatText(rows: Row[], names: Map<string, string>, files: Map<string, St
           (quoted.image_path ? 'a photo' : quoted.audio_path ? 'a voice note' : sticker ? `${sticker.emoji} ${sticker.text}` : 'a message');
         parts.push(`(replying to ${who(quoted.sender_id)}: “${words.length > 60 ? `${words.slice(0, 59)}…` : words}”)`);
       }
+      if (m.spicy) parts.push('[🔥 Spicy photo, not saved]');
       if (m.image_path) parts.push(`[Photo: ${file(m.image_path)}]`);
       if (m.audio_path) parts.push(`[Voice note${m.audio_ms ? `, ${durationLabel(m.audio_ms)}` : ''}: ${file(m.audio_path)}]`);
       const sticker = parseSticker(m.sticker);

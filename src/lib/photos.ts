@@ -110,9 +110,10 @@ export async function takeDraftPhoto(): Promise<DraftPhoto | null> {
 }
 
 /** Uploads into the couple's private folder and returns the storage path. */
-export async function uploadPhoto(coupleId: string, photo: PickedPhoto): Promise<string> {
+export async function uploadPhoto(coupleId: string, photo: PickedPhoto, folder?: 'spicy'): Promise<string> {
   const ext = photo.mimeType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'jpg';
-  const path = `${coupleId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  // Spicy photos go in their own folder, the only place a photo can be deleted from.
+  const path = `${coupleId}/${folder ? `${folder}/` : ''}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const data = web ? await (await fetch(photo.uri)).arrayBuffer() : await new File(photo.uri).arrayBuffer();
   const { error } = await supabase.storage.from('photos').upload(path, data, { contentType: photo.mimeType });
   if (error) throw error;
