@@ -97,8 +97,19 @@ export type Message = {
   tone?: string | null;
   /** Arrives covered, and your partner scratches it off to see it. */
   secret?: boolean | null;
-  /** When your partner scratched off a secret message. */
+  /** When your partner scratched off a secret message, or opened a spicy photo. */
   revealed_at?: string | null;
+  /** A spicy photo: how it's covered ('steam', or 'sticker:<emoji>:<x>:<y>:<size>'). Spicy photos are secrets too. */
+  spicy?: string | null;
+  /** A spicy photo that burns 10 seconds after it's opened. */
+  view_once?: boolean | null;
+  /** A spicy photo that stays locked until a spicy photo comes back, and when one did. */
+  pair_ask?: boolean | null;
+  paired_at?: string | null;
+  /** A spicy photo sent back to unlock this one. */
+  pair_of?: string | null;
+  /** When a view-once photo burned. Its photo is gone. */
+  burned_at?: string | null;
 };
 
 /** One person's reaction to a message. A null emoji means it was taken back. */

@@ -139,7 +139,7 @@ function ZoomablePhoto({ photo, onSwipe, onTap, onTouch }: { photo: ViewerPhoto;
  * Photos shown full screen on black. Swipe between them, pinch or double tap to zoom,
  * tap to hide the captions. With slideshow on, they play by themselves.
  */
-export function PhotoViewer({ photos, start, onClose, slideshow }: { photos: ViewerPhoto[]; start: number | null; onClose: () => void; slideshow?: boolean }) {
+export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { photos: ViewerPhoto[]; start: number | null; onClose: () => void; slideshow?: boolean; noSave?: boolean }) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const [index, setIndex] = useState(start ?? 0);
@@ -232,6 +232,8 @@ export function PhotoViewer({ photos, start, onClose, slideshow }: { photos: Vie
                     </T>
                   </Pressable>
                 )}
+                {/* A spicy photo can't be saved to the phone from here. */}
+                {noSave ? null : (
                 <Pressable
                   onPress={() => saved?.state !== 'saving' && save(photo.path)}
                   accessibilityRole="button"
@@ -250,6 +252,7 @@ export function PhotoViewer({ photos, start, onClose, slideshow }: { photos: Vie
                     </T>
                   ) : null}
                 </Pressable>
+                )}
               </Row>
             </Row>
             {saved?.state === 'error' && (

@@ -91,7 +91,7 @@ const ENOUGH = 0.6;
  * A secret message under a foil that your finger scratches away. Once most of it is gone the rest
  * falls away and `onReveal` runs. Screen readers get a Reveal action instead.
  */
-export function Scratch({ label, onReveal, children }: { label: string; onReveal: () => void; children: ReactNode }) {
+export function Scratch({ label, onReveal, children, look = 'foil' }: { label: string; onReveal: () => void; children: ReactNode; look?: 'foil' | 'steam' }) {
   const c = useColors();
   const reduced = useReducedMotion();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -173,7 +173,10 @@ export function Scratch({ label, onReveal, children }: { label: string; onReveal
     [],
   );
 
-  const light = mix(c.accent, '#FFFFFF', 0.07);
+  const steam = look === 'steam';
+  // Foil is a checker of the accent colour. Steam is a soft grey-white mist, like a fogged-up mirror.
+  const light = steam ? '#E6ECF1' : mix(c.accent, '#FFFFFF', 0.07);
+  const dark = steam ? '#DCE3E9' : c.accent;
   const tiles: ReactNode[] = [];
   for (let i = 0; i < total; i++) {
     if (gone.has(i)) continue;
@@ -182,7 +185,7 @@ export function Scratch({ label, onReveal, children }: { label: string; onReveal
     tiles.push(
       <View
         key={i}
-        style={{ position: 'absolute', left: col * TILE, top: row * TILE, width: TILE + 0.5, height: TILE + 0.5, backgroundColor: (col + row) % 2 ? c.accent : light }}
+        style={{ position: 'absolute', left: col * TILE, top: row * TILE, width: TILE + 0.5, height: TILE + 0.5, backgroundColor: (col * 7 + row * 3) % (steam ? 5 : 2) ? light : dark }}
       />,
     );
   }
@@ -201,19 +204,19 @@ export function Scratch({ label, onReveal, children }: { label: string; onReveal
         accessible
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityHint="Scratch it with your finger to see it"
+        accessibilityHint={steam ? 'Wipe the steam off with your finger to see it' : 'Scratch it with your finger to see it'}
         accessibilityActions={[{ name: 'activate', label: 'Reveal it' }]}
         onAccessibilityAction={() => setForced(true)}
-        style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, overflow: 'hidden', opacity: fade, backgroundColor: size ? undefined : c.accent }}>
+        style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, overflow: 'hidden', opacity: fade, backgroundColor: size ? undefined : dark }}>
         <View pointerEvents="none" style={{ flex: 1 }}>
           {tiles}
           {gone.size < total * 0.08 && (
             <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
               <T style={{ fontSize: 26, lineHeight: 32 }} allowFontScaling={false}>
-                🙈
+                {steam ? '🔥' : '🙈'}
               </T>
-              <T variant="fine" color={c.onAccent} style={{ fontWeight: '800' }}>
-                ✨ Scratch to see ✨
+              <T variant="fine" color={steam ? '#5B6670' : c.onAccent} style={{ fontWeight: '800' }}>
+                {steam ? '💨 Wipe off the steam 💨' : '✨ Scratch to see ✨'}
               </T>
             </View>
           )}

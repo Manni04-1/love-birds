@@ -21,6 +21,7 @@ import { Photo } from '@/components/photo';
 import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { SongCard } from '@/components/song-card';
+import { encodeCover, SpicyOptions, SpicyPhoto, spicyStatus, StickerPlacer, type SpicyPick } from '@/components/spicy';
 import { StickerArt, StickerPicker } from '@/components/sticker';
 import { DailyCardBubble, dailySnippet } from '@/components/daily-card';
 import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
@@ -58,6 +59,7 @@ const covered = (m: Message, me: string | undefined) => !!m.secret && !m.reveale
 const snippet = (m: Message | undefined, me: string | undefined) => {
   if (!m) return 'A message';
   if (m.unsent_at) return 'Unsent message';
+  if (m.spicy) return m.burned_at ? '🔥 Spicy photo, burned' : '🔥 Spicy photo';
   if (covered(m, me)) return m.image_path ? '🙈 Secret photo' : '🙈 Secret message';
   if (hugFrom(m.sticker)) return '🤗 Hug';
   if (m.body && m.daily_day) return dailySnippet(m.body);
@@ -73,8 +75,11 @@ const sortPins = (list: Message[]) => [...list].sort((a, b) => (b.pinned_at ?? '
 /** A photo of the day you're answering in chat. */
 type PhotoQuote = { path: string; day: string };
 
-/** How a message goes: loud or whispered, or as a secret to scratch off. */
-type How = { tone?: Tone; secret?: boolean };
+/** How a message goes: loud or whispered, as a secret to scratch off, or as a spicy photo. */
+type How = { tone?: Tone; secret?: boolean; spicy?: { cover: string; viewOnce: boolean; askBack: boolean; pairOf?: string } };
+
+/** A photo that can show outside its own bubble (in a quote, a pin or look-back): not a secret still covered, never a spicy one. */
+const showable = (m: Message, me: string | undefined) => !m.spicy && !covered(m, me);
 
 function sortMessages(list: Message[]) {
   return [...list].sort((a, b) => sentAt(b).localeCompare(sentAt(a)));
@@ -331,7 +336,7 @@ export default function Chat() {
   const [scheduling, setScheduling] = useState(false);
   const [pickDay, setPickDay] = useState<string | null>(null);
   const [pickTime, setPickTime] = useState<string | null>(null);
-  const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number } | null>(null);
+  const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number; noSave?: boolean } | null>(null);
   const [stickers, setStickers] = useState(false);
   const [recording, setRecording] = useState(false);
   const [sealed, setSealed] = useState(0);
@@ -364,6 +369,19 @@ export default function Chat() {
   const [hugPlay, setHugPlay] = useState<HugPlay | null>(null);
   const hugAt = useRef(0);
   const [secretPhotos, setSecretPhotos] = useState(false);
+  // Whether picked photos go as spicy, and how; and whether you're placing the sticker over them.
+  const [spicy, setSpicy] = useState<SpicyPick | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const burning = useRef(new Set<string>());
+  // Once the tray empties, the next photos start plain again.
+  const hadDrafts = useRef(false);
+  useEffect(() => {
+    if (drafts.length) hadDrafts.current = true;
+    else if (hadDrafts.current) {
+      hadDrafts.current = false;
+      setSpicy(null);
+    }
+  }, [drafts.length]);
   // A message from a week, a month, six months or a year ago today.
   const [lookBack, setLookBack] = useState<{ label: string; m: Message } | null>(null);
   const lookBackDay = useRef('');
@@ -488,7 +506,8 @@ export default function Chat() {
         .limit(80);
       if (err) return;
       // A secret you never scratched off stays one.
-      const list = ((data ?? []) as Message[]).filter((m) => !covered(m, userId));
+      // Nor does a spicy photo ever come back.
+      const list = ((data ?? []) as Message[]).filter((m) => !covered(m, userId) && !m.spicy);
       // A photo if there was one, otherwise the longest message.
       const best = list.find((m) => m.image_path) ?? [...list].filter((m) => (m.body ?? '').length >= 8).sort((a, b) => (b.body ?? '').length - (a.body ?? '').length)[0];
       if (best) return setLookBack({ label, m: best });
@@ -638,7 +657,7 @@ export default function Chat() {
     () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours }),
     [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours],
   );
-  const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at && !covered(m, userId)).map(viewerPhoto), [messages, userId]);
+  const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at && showable(m, userId)).map(viewerPhoto), [messages, userId]);
 
   // Shows the message a reminder opened the chat for, once the chat has loaded.
   const hasMessages = messages.length > 0;
@@ -667,16 +686,20 @@ export default function Chat() {
   async function send(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect, how?: How) {
     setError('');
     const row = { couple_id: couple.id, body, image_path: imagePath, ...answers(), deliver_at: deliverAt?.toISOString() ?? null };
-    const fancy: typeof row & { effect?: Effect; tone?: Tone; secret?: boolean } = {
+    const fancy: typeof row & { effect?: Effect; tone?: Tone; secret?: boolean; spicy?: string; view_once?: boolean; pair_ask?: boolean; pair_of?: string } = {
       ...row,
       ...(effect ? { effect } : {}),
       ...(how?.tone ? { tone: how.tone } : {}),
       ...(how?.secret ? { secret: true } : {}),
+      // A spicy photo is a secret too, so it stays covered everywhere until it's opened.
+      ...(how?.spicy
+        ? { secret: true, spicy: how.spicy.cover, view_once: how.spicy.viewOnce, pair_ask: how.spicy.askBack, ...(how.spicy.pairOf ? { pair_of: how.spicy.pairOf } : {}) }
+        : {}),
     };
     let { data, error: err } = await supabase.from('messages').insert(fancy).select().single();
     // Before the database knows about effects or loud and whisper, send the message plainly. A secret
     // never goes plainly: it waits until it can go as a secret.
-    if (err && (effect || how?.tone) && !how?.secret && /effect|tone/i.test(err.message)) {
+    if (err && (effect || how?.tone) && !how?.secret && !how?.spicy && /effect|tone/i.test(err.message)) {
       ({ data, error: err } = await supabase.from('messages').insert(row).select().single());
       effect = undefined;
     }
@@ -737,9 +760,15 @@ export default function Chat() {
     let sent = 0;
     setPhotoProgress({ done: 0, total: queue.length });
     try {
+      const hot = spicy;
       for (const photo of queue) {
-        const path = await uploadPhoto(couple.id, photo);
-        await send(sent === 0 && caption ? caption : null, path, undefined, undefined, secretPhotos ? { secret: true } : undefined);
+        const path = await uploadPhoto(couple.id, photo, hot ? 'spicy' : undefined);
+        const how: How | undefined = hot
+          ? { spicy: { cover: encodeCover(hot.cover, hot.spots[photo.id]), viewOnce: hot.viewOnce, askBack: hot.askBack && !hot.pairOf, pairOf: hot.pairOf } }
+          : secretPhotos
+            ? { secret: true }
+            : undefined;
+        await send(sent === 0 && caption ? caption : null, path, undefined, undefined, how);
         sent++;
         setDrafts((prev) => prev.filter((d) => d.id !== photo.id));
         setPhotoProgress({ done: sent, total: queue.length });
@@ -751,7 +780,10 @@ export default function Chat() {
     } finally {
       setSending(false);
       setPhotoProgress(null);
-      if (sent === queue.length) setSecretPhotos(false);
+      if (sent === queue.length) {
+        setSecretPhotos(false);
+        setSpicy(null);
+      }
     }
   }
 
@@ -811,6 +843,38 @@ export default function Chat() {
     setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, revealed_at: at } : x)));
     const { error: err } = await supabase.rpc('reveal_message', { p_id: m.id });
     if (err) setError(friendlyError(err));
+  }
+
+  /** Wiping the steam or peeling the sticker off a spicy photo. Your partner hears you opened it. */
+  async function openSpicy(m: Message) {
+    const at = new Date().toISOString();
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, revealed_at: at } : x)));
+    const { error: err } = await supabase.rpc('open_spicy', { p_id: m.id });
+    if (err) setError(friendlyError(err));
+  }
+
+  /** A view-once photo's time is up: it burns, and the photo is deleted. */
+  async function burnSpicy(m: Message) {
+    if (burning.current.has(m.id)) return;
+    burning.current.add(m.id);
+    const { data, error: err } = await supabase.rpc('burn_spicy', { p_id: m.id });
+    if (err) {
+      burning.current.delete(m.id);
+      return;
+    }
+    const at = new Date().toISOString();
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, image_path: null, burned_at: x.burned_at ?? at } : x)));
+    if (typeof data === 'string' && data) await supabase.storage.from('photos').remove([data]).catch(() => {});
+  }
+
+  /** Sending a spicy photo back to unlock the one your partner sent. */
+  async function sendBack(m: Message, from: 'camera' | 'gallery') {
+    setReplyTo(m);
+    setPhotoQuote(null);
+    setSecretPhotos(false);
+    setSpicy({ cover: 'steam', viewOnce: false, askBack: false, pairOf: m.id, spots: {} });
+    if (from === 'camera') await addCameraPhoto();
+    else await addPhotos();
   }
 
   async function startVoice() {
@@ -882,7 +946,12 @@ export default function Chat() {
       return;
     }
     if (last.timer) clearTimeout(last.timer);
-    const timer = m.image_path
+    const timer = m.spicy
+      ? // A spicy photo opens on its own, without the save button, once it's uncovered and if it stays.
+        m.image_path && !m.view_once && !m.unsent_at && (m.sender_id === userId || m.revealed_at)
+        ? setTimeout(() => setViewer({ photos: [{ path: m.image_path!, caption: null, note: '🔥 Spicy' }], start: 0, noSave: true }), 300)
+        : null
+      : m.image_path
       ? setTimeout(() => {
           const start = photos.findIndex((p) => p.path === m.image_path);
           if (start >= 0) setViewer({ photos, start });
@@ -1187,7 +1256,7 @@ export default function Chat() {
               {say(pins[pinAt % pins.length])}
             </T>
           </View>
-          {pins[pinAt % pins.length]?.image_path && !covered(pins[pinAt % pins.length], userId) ? (
+          {pins[pinAt % pins.length]?.image_path && showable(pins[pinAt % pins.length], userId) ? (
             <Photo path={pins[pinAt % pins.length].image_path!} label="The pinned photo" style={{ width: 34, height: 34, borderRadius: 6 }} />
           ) : null}
         </Pressable>
@@ -1307,7 +1376,7 @@ export default function Chat() {
               const fineColor = look ? bubbleInk(look, dark).fine : onAccent ? c.onAccent : c.muted;
               const quoted = m.reply_to ? (byId.get(m.reply_to) ?? farQuotes.get(m.reply_to)) : undefined;
               const quotedWho = quoted ? (quoted.sender_id === userId ? 'You' : partner.name) : null;
-              const quotedPhoto = quoted && !quoted.unsent_at && !covered(quoted, userId) ? quoted.image_path : null;
+              const quotedPhoto = quoted && !quoted.unsent_at && showable(quoted, userId) ? quoted.image_path : null;
               // A quoted photo always opens. Anything else can be scrolled to while it's in the list.
               const canOpenQuote = !!quoted && !quoted.unsent_at && (!!quotedPhoto || byId.has(quoted.id));
               const content = unsent ? (
@@ -1389,6 +1458,15 @@ export default function Chat() {
                   )}
                   {album ? (
                     <AlbumGrid photos={album} onTap={tap} onHold={setMenu} />
+                  ) : m.spicy ? (
+                    <SpicyPhoto
+                      m={m}
+                      mine={mine}
+                      partnerName={partner.name}
+                      onOpen={() => openSpicy(m)}
+                      onBurn={() => burnSpicy(m)}
+                      onSendBack={(from) => sendBack(m, from)}
+                    />
                   ) : m.image_path ? (
                     <Photo path={m.image_path} style={{ width: 220, height: 220, borderRadius: radius.md }} />
                   ) : null}
@@ -1436,7 +1514,8 @@ export default function Chat() {
               const list = members.flatMap((x) => (reactions.get(x.id) ?? []).map((r) => ({ r, on: x })));
               const pending = waiting(m);
               // A secret from your partner sits under a foil until you scratch it off.
-              const shown = hidden ? (
+              // A spicy photo draws its own steam or sticker, and its caption shows straight away.
+              const shown = hidden && !m.spicy ? (
                 <Scratch label={`A secret ${m.image_path ? 'photo' : 'message'} from ${partner.name}`} onReveal={() => revealSecret(m)}>
                   <View style={{ minWidth: 190, minHeight: 64, justifyContent: 'center' }}>{content}</View>
                 </Scratch>
@@ -1465,13 +1544,13 @@ export default function Chat() {
                           borderRadius: radius.lg,
                           borderBottomRightRadius: mine ? 6 : radius.lg,
                           borderBottomLeftRadius: mine ? radius.lg : 6,
-                          padding: m.image_path ? 4 : 0,
+                          padding: m.image_path || m.spicy ? 4 : 0,
                           overflow: 'hidden',
                         }
                   }>
                   {look ? (
                     <LoveBubble look={look} mine={mine}>
-                      <View style={{ padding: m.image_path ? 4 : 0 }}>{shown}</View>
+                      <View style={{ padding: m.image_path || m.spicy ? 4 : 0 }}>{shown}</View>
                     </LoveBubble>
                   ) : (
                     shown
@@ -1524,7 +1603,8 @@ export default function Chat() {
                           {members.some((x) => x.edited_at) && !unsent ? ' · edited' : ''}
                           {members.some((x) => x.pinned_at) && !unsent ? ' · 📌' : ''}
                           {isEffect(m.effect) && !unsent ? ` · ${effectEmoji(m.effect)}` : ''}
-                          {m.secret && mine && !unsent ? (m.revealed_at ? ' · 🙈 Scratched' : ' · 🙈 Not scratched yet') : ''}
+                          {m.spicy && mine && !unsent ? ` · ${spicyStatus(m, partner.name)}` : ''}
+                          {m.secret && !m.spicy && mine && !unsent ? (m.revealed_at ? ' · 🙈 Scratched' : ' · 🙈 Not scratched yet') : ''}
                           {members.some((x) => reminders.has(x.id)) ? ' · 🔔' : ''}
                           {mine && !pending && m.id === lastMineId ? (m.read_at ? ' · Seen' : ' · Sent') : ''}
                         </T>
@@ -1635,6 +1715,30 @@ export default function Chat() {
                   </T>
                   {!sending && (
                     <Pressable
+                      onPress={() => {
+                        setSpicy((v) => (v ? null : { cover: 'steam', viewOnce: true, askBack: false, spots: {} }));
+                        setSecretPhotos(false);
+                      }}
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: !!spicy }}
+                      accessibilityLabel="Send as spicy"
+                      accessibilityHint={`Covered with steam or a sticker. Kept out of Memories, search and backups`}
+                      hitSlop={6}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: radius.pill,
+                        borderWidth: 1,
+                        borderColor: spicy ? c.accent : c.line,
+                        backgroundColor: spicy ? c.accent : c.surface,
+                      }}>
+                      <T variant="fine" color={spicy ? c.onAccent : c.ink} style={{ fontWeight: '700' }}>
+                        {spicy ? '🔥 Spicy ✓' : '🔥 Spicy'}
+                      </T>
+                    </Pressable>
+                  )}
+                  {!sending && !spicy && (
+                    <Pressable
                       onPress={() => setSecretPhotos((v) => !v)}
                       accessibilityRole="switch"
                       accessibilityState={{ checked: secretPhotos }}
@@ -1655,6 +1759,7 @@ export default function Chat() {
                     </Pressable>
                   )}
                 </Row>
+                {spicy && !sending ? <SpicyOptions pick={spicy} partnerName={partner.name} onChange={setSpicy} onPlace={() => setPlacing(true)} /> : null}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm }} keyboardShouldPersistTaps="handled">
                   {drafts.map((d, i) => (
                     <View key={d.id}>
@@ -1843,7 +1948,17 @@ export default function Chat() {
       </Sheet>
 
       <StickerPicker open={stickers} onClose={() => setStickers(false)} onPick={sendSticker} animal={profile.animal} />
-      <PhotoViewer photos={viewer?.photos ?? []} start={viewer ? viewer.start : null} onClose={() => setViewer(null)} />
+      <StickerPlacer
+        open={placing && !!spicy && spicy.cover !== 'steam' && drafts.length > 0}
+        photos={drafts}
+        emoji={spicy?.cover ?? '🍑'}
+        spots={spicy?.spots ?? {}}
+        onDone={(spots) => {
+          setPlacing(false);
+          setSpicy((v) => (v ? { ...v, spots } : v));
+        }}
+      />
+      <PhotoViewer photos={viewer?.photos ?? []} start={viewer ? viewer.start : null} onClose={() => setViewer(null)} noSave={viewer?.noSave} />
       <PartnerCard open={cardOpen} onClose={() => setCardOpen(false)} />
       <PhotoEditor
         photo={editingPhoto}
