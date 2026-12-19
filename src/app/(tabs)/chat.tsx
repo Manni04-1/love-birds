@@ -1529,7 +1529,8 @@ export default function Chat() {
                     <ActivityIndicator color={c.accent} accessibilityLabel="Loading earlier messages" />
                   )}
                 </View>
-              ) : (
+              ) : !loaded ? undefined : (
+                // Hidden while the chat opens, so it doesn't sit under the loading shapes.
                 <T variant="fine" style={{ textAlign: 'center', marginBottom: space.md }}>
                   Double tap a message to send a heart. Hold it for more. Swipe right to reply. Tap {partner.name}’s animal at the top to send a hug.
                 </T>
