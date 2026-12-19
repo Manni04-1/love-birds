@@ -11,6 +11,7 @@ import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { StickerArt } from '@/components/sticker';
 import { Empty, Glyph, Row, T } from '@/components/ui';
 import { clockLabel, dayLabel, shortDate, toISODate } from '@/lib/dates';
+import { go } from '@/lib/go';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';
@@ -210,15 +211,17 @@ export default function ChatSearch() {
           const mine = m.sender_id === userId;
           return (
             <Pressable
-              onPress={() => {
-                if (m.image_path) {
-                  const start = photos.findIndex((p) => p.path === m.image_path);
-                  if (start >= 0) setViewer({ photos, start });
-                } else copy(m);
+              // Tapping a result shows it in the chat, glowing. Holding it copies the words, or opens the photo.
+              onPress={() => go({ pathname: '/chat', params: { msg: m.id } })}
+              onLongPress={() => {
+                if (m.body) return copy(m);
+                if (!m.image_path) return;
+                const start = photos.findIndex((p) => p.path === m.image_path);
+                if (start >= 0) setViewer({ photos, start });
               }}
-              onLongPress={() => copy(m)}
+              delayLongPress={350}
               accessibilityRole="button"
-              accessibilityHint={m.image_path ? 'Opens the photo' : 'Copies the message'}
+              accessibilityHint={m.body ? 'Shows it in the chat. Hold to copy it.' : m.image_path ? 'Shows it in the chat. Hold to open the photo.' : 'Shows it in the chat'}
               style={({ pressed }) => ({
                 backgroundColor: c.surface,
                 borderColor: c.line,
