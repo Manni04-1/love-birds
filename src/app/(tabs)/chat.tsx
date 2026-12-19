@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, FlatList, PanResponder, Pressable, ScrollView, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, PanResponder, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -17,7 +17,7 @@ import { BigEmoji, HugBadge, HugScene, isTone, Scratch, toneText, ToneIn, TONES,
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
 import { EFFECTS, effectEmoji, isEffect, MessageEffect, type Effect } from '@/components/message-effect';
 import { PartnerCard } from '@/components/partner-card';
-import { Photo } from '@/components/photo';
+import { ChatPhoto, Photo } from '@/components/photo';
 import { PhotoEditor } from '@/components/photo-editor';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { SongCard } from '@/components/song-card';
@@ -310,6 +310,8 @@ function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'e
 
 export default function Chat() {
   const c = useColors();
+  // A photo in the chat is about two thirds of the screen wide, like other messaging apps.
+  const photoWidth = Math.min(Math.round(useWindowDimensions().width * 0.68), 320);
   const dark = useColorScheme() === 'dark';
   const ctx = useCouple();
   const room = useRoom();
@@ -1370,6 +1372,9 @@ export default function Chat() {
               const song = songUrl ? (music.byKey.get(songKey(songUrl)) ?? null) : null;
               const link = !songUrl && !m.unsent_at && !album && !card && !big ? firstLink(caption) : null;
               const shownCaption = songUrl ? withoutLink(caption, songUrl) : caption;
+              // One ordinary photo: shown at its own shape, with its caption and time inside the bubble.
+              const single = !unsent && !hidden && !album && !m.spicy && !!m.image_path && !waiting(m);
+              const clock = clockLabel(sentAt(m));
               const look = unsent || bare ? null : ((mine ? profile.bubble : partner.bubble) ?? null);
               const onAccent = mine && !unsent && !bare;
               const textColor = look ? bubbleInk(look, dark).text : onAccent ? c.onAccent : c.ink;
@@ -1468,7 +1473,7 @@ export default function Chat() {
                       onSendBack={(from) => sendBack(m, from)}
                     />
                   ) : m.image_path ? (
-                    <Photo path={m.image_path} style={{ width: 220, height: 220, borderRadius: radius.md }} />
+                    <ChatPhoto path={m.image_path} width={photoWidth} label={shownCaption ? `Photo: ${shownCaption}` : 'Photo'} stamp={single && !shownCaption && !link && !songUrl ? clock : undefined} />
                   ) : null}
                   {isSticker && (
                     <View style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
@@ -1483,6 +1488,13 @@ export default function Chat() {
                     <DailyCardBubble day={daily} body={m.body ?? ''} myName={profile.name} senderName={mine ? profile.name : partner.name} mine={mine} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
                   ) : big ? (
                     <BigEmoji text={m.body ?? ''} count={big} fresh={fresh} />
+                  ) : single && shownCaption ? (
+                    <View style={{ width: photoWidth, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 10, paddingRight: 6, paddingTop: 7, paddingBottom: 3 }}>
+                      <LinkedText text={shownCaption} color={textColor} style={[{ flexShrink: 1, flexGrow: 1 }, tone ? toneText(tone) : null]} />
+                      <T variant="fine" color={fineColor} style={{ marginLeft: 8, opacity: 0.85 }}>
+                        {clock}
+                      </T>
+                    </View>
                   ) : shownCaption ? (
                     <LinkedText
                       text={shownCaption}
@@ -1544,13 +1556,13 @@ export default function Chat() {
                           borderRadius: radius.lg,
                           borderBottomRightRadius: mine ? 6 : radius.lg,
                           borderBottomLeftRadius: mine ? radius.lg : 6,
-                          padding: m.image_path || m.spicy ? 4 : 0,
+                          padding: m.image_path || m.spicy ? 3 : 0,
                           overflow: 'hidden',
                         }
                   }>
                   {look ? (
                     <LoveBubble look={look} mine={mine}>
-                      <View style={{ padding: m.image_path || m.spicy ? 4 : 0 }}>{shown}</View>
+                      <View style={{ padding: m.image_path || m.spicy ? 3 : 0 }}>{shown}</View>
                     </LoveBubble>
                   ) : (
                     shown
@@ -1598,16 +1610,24 @@ export default function Chat() {
                             ))}
                           </Row>
                         )}
-                        <T variant="fine" style={{ marginHorizontal: 6, marginTop: 2 }}>
-                          {pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : clockLabel(sentAt(m))}
-                          {members.some((x) => x.edited_at) && !unsent ? ' · edited' : ''}
-                          {members.some((x) => x.pinned_at) && !unsent ? ' · 📌' : ''}
-                          {isEffect(m.effect) && !unsent ? ` · ${effectEmoji(m.effect)}` : ''}
-                          {m.spicy && mine && !unsent ? ` · ${spicyStatus(m, partner.name)}` : ''}
-                          {m.secret && !m.spicy && mine && !unsent ? (m.revealed_at ? ' · 🙈 Scratched' : ' · 🙈 Not scratched yet') : ''}
-                          {members.some((x) => reminders.has(x.id)) ? ' · 🔔' : ''}
-                          {mine && !pending && m.id === lastMineId ? (m.read_at ? ' · Seen' : ' · Sent') : ''}
-                        </T>
+                        {(() => {
+                          // A single photo already shows its time inside the bubble, so only the rest goes here.
+                          const notes = [
+                            pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : single ? null : clock,
+                            members.some((x) => x.edited_at) && !unsent ? 'edited' : null,
+                            members.some((x) => x.pinned_at) && !unsent ? '📌' : null,
+                            isEffect(m.effect) && !unsent ? effectEmoji(m.effect) : null,
+                            m.spicy && mine && !unsent ? spicyStatus(m, partner.name) : null,
+                            m.secret && !m.spicy && mine && !unsent ? (m.revealed_at ? '🙈 Scratched' : '🙈 Not scratched yet') : null,
+                            members.some((x) => reminders.has(x.id)) ? '🔔' : null,
+                            mine && !pending && m.id === lastMineId ? (m.read_at ? 'Seen' : 'Sent') : null,
+                          ].filter(Boolean);
+                          return notes.length ? (
+                            <T variant="fine" style={{ marginHorizontal: 6, marginTop: 2 }}>
+                              {notes.join(' · ')}
+                            </T>
+                          ) : null;
+                        })()}
                       </View>
                     </SwipeToReply>
                   </View>

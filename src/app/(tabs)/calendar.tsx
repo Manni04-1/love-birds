@@ -672,9 +672,12 @@ export default function Calendar() {
                 </T>
               ))}
             </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {cells.map((iso, i) => {
-                if (!iso) return <View key={`blank-${i}`} style={{ width: `${100 / 7}%`, aspectRatio: 1 }} />;
+            {/* One row per week, seven equal cells each, so rounding can never push Sunday onto the next line. */}
+            {Array.from({ length: cells.length / 7 }, (_, w) => (
+            <View key={`week-${w}`} style={{ flexDirection: 'row' }}>
+              {cells.slice(w * 7, w * 7 + 7).map((iso, j) => {
+                const i = w * 7 + j;
+                if (!iso) return <View key={`blank-${i}`} style={{ flex: 1, aspectRatio: 1 }} />;
                 const isSel = iso === selected;
                 const isToday = iso === todayIso;
                 const past = iso < todayIso;
@@ -709,7 +712,7 @@ export default function Calendar() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSel }}
                     accessibilityLabel={label}
-                    style={{ width: `${100 / 7}%`, aspectRatio: 1, padding: 3 }}>
+                    style={{ flex: 1, aspectRatio: 1, padding: 3 }}>
                     {trips.length > 0 && (
                       // A band that runs across every day of a trip.
                       <View
@@ -760,6 +763,7 @@ export default function Calendar() {
                 );
               })}
             </View>
+            ))}
           </View>
           <View style={{ height: 1, backgroundColor: c.line, marginHorizontal: space.sm }} />
           <Row gap={space.md} style={{ flexWrap: 'wrap', justifyContent: 'center', rowGap: 6, paddingBottom: 4 }}>

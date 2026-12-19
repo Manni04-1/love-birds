@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { addDays, dayNumber, toISODate, today } from './dates';
+import { addDays, dayNumber, daysBetween, toISODate, today } from './dates';
 import { supabase } from './supabase';
 import type { Answer, Question } from './types';
 
@@ -13,11 +13,22 @@ export async function loadQuestions(): Promise<Question[]> {
   return questionCache;
 }
 
+/** The app started with this many questions, which went round every 30 days. */
+const FIRST_SET = 30;
+/** From this day the new questions (supabase/more-questions.sql) come first, one a day, before any repeats. */
+const NEW_FROM = new Date(2026, 11, 20);
+
 /** The question for a given day. Every couple gets the same one. */
 export function questionFor(questions: Question[], date: Date): Question | null {
   if (!questions.length) return null;
-  const n = dayNumber(date);
-  return questions[((n % questions.length) + questions.length) % questions.length];
+  // Only the day counts, not the time (a reminder at 8 PM is still that day's question).
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const sorted = [...questions].sort((a, b) => a.id - b.id);
+  const wrap = (list: Question[], n: number) => list[((n % list.length) + list.length) % list.length];
+  // Days before the switch keep the question they always had, so the past doesn't change.
+  if (day < NEW_FROM) return wrap(sorted.slice(0, FIRST_SET), dayNumber(day));
+  // After it, every newer question once, then the first 30, and round again.
+  return wrap([...sorted.slice(FIRST_SET), ...sorted.slice(0, FIRST_SET)], daysBetween(NEW_FROM, day));
 }
 
 export type DayAnswers = {
