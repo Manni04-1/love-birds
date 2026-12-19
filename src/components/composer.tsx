@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type Ref } from 'react';
 import { TextInput } from 'react-native';
 
+import { MorphIcon } from '@/components/chat-feel';
 import { Glyph, IconButton, Row } from '@/components/ui';
 import { space, tabBarInset, useColors } from '@/lib/theme';
 
@@ -91,6 +92,7 @@ export function Composer({
   }));
 
   const typed = !!text.trim();
+  const main = editing ? 'check' : typed || hasPhotos ? 'send' : 'mic';
 
   return (
     <Row
@@ -151,20 +153,15 @@ export function Composer({
           <Glyph name="clock" color={c.ink} />
         </IconButton>
       )}
-      {!editing && !typed && !hasPhotos ? (
-        <IconButton label="Record a voice note" accent onPress={onVoice}>
-          <Glyph name="mic" color={c.onAccent} />
-        </IconButton>
-      ) : (
-        <IconButton
-          label={editing ? 'Save change' : 'Send'}
-          accent
-          onPress={onSend}
-          onLongPress={typed && !editing && !hasPhotos ? onEffects : undefined}
-          hint={typed && !editing && !hasPhotos ? 'Hold to send it loud, whispered, as a secret, or with hearts, confetti, kisses or stars' : undefined}>
-          <Glyph name={editing ? 'check' : 'send'} color={c.onAccent} />
-        </IconButton>
-      )}
+      {/* One main button, always in the same spot: the mic turns into Send as you type, and into a tick while you change a message. */}
+      <IconButton
+        label={main === 'mic' ? 'Record a voice note' : main === 'check' ? 'Save change' : 'Send'}
+        accent
+        onPress={main === 'mic' ? onVoice : onSend}
+        onLongPress={main === 'send' && typed && !hasPhotos ? onEffects : undefined}
+        hint={main === 'send' && typed && !hasPhotos ? 'Hold to send it loud, whispered, as a secret, or with hearts, confetti, kisses or stars' : undefined}>
+        <MorphIcon name={main} color={c.onAccent} />
+      </IconButton>
     </Row>
   );
 }

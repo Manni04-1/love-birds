@@ -1,15 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
+import { randomUUID } from 'expo-crypto';
 import { Image } from 'expo-image';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, FlatList, PanResponder, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { useReducedMotion } from '@/components/hero';
 import { ChatIou } from '@/components/iou';
+import { buzz, ChatLoadFailed, ChatSkeleton, HoldToConfirm, LiquidHeart, MessageMenu, type Anchor } from '@/components/chat-feel';
 import { Composer, type ComposerHandle } from '@/components/composer';
 import { KeyboardPad } from '@/components/keyboard-pad';
 import { firstLink, LinkedText, LinkPreview } from '@/components/links';
@@ -69,6 +71,14 @@ const snippet = (m: Message | undefined, me: string | undefined) => {
   return m.audio_path ? `🎤 Voice note${m.audio_ms ? ` · ${durationLabel(m.audio_ms)}` : ''}` : '📷 Photo';
 };
 
+/**
+ * A text you sent that the database hasn't confirmed yet. It shows in the chat straight away, and is kept
+ * on the phone until it goes, so it survives the app closing. It has its own id from the start, so trying
+ * again can never send it twice.
+ */
+type Outgoing = { id: string; row: Record<string, unknown>; plain: Record<string, unknown> | null; at: string; state: 'sending' | 'failed' };
+const outboxKey = (userId: string) => `chat-outbox:${userId}`;
+
 /** Pinned messages, the newest pin first. */
 const sortPins = (list: Message[]) => [...list].sort((a, b) => (b.pinned_at ?? '').localeCompare(a.pinned_at ?? ''));
 
@@ -123,6 +133,29 @@ function toRows(list: Message[]): ChatRow[] {
   return rows;
 }
 
+/** Puts a message in the database. Sending one that's already there (a retry after a lost answer) counts as sent. */
+async function insertMessage(fancy: Record<string, unknown>, plain: Record<string, unknown> | null): Promise<Message> {
+  let { data, error: err } = await supabase.from('messages').insert(fancy).select().single();
+  if (err && plain && /effect|tone/i.test(err.message)) ({ data, error: err } = await supabase.from('messages').insert(plain).select().single());
+  if (err && err.code === '23505' && typeof fancy.id === 'string') {
+    ({ data, error: err } = await supabase.from('messages').select('*').eq('id', fancy.id).single());
+  }
+  if (err) throw err;
+  return data as Message;
+}
+
+/** The messages with the texts still on their way added as the newest, until the database has them. */
+function withOutbox(list: Message[], outbox: Outgoing[], me: string | undefined): Message[] {
+  if (!outbox.length) return list;
+  const have = new Set(list.map((m) => m.id));
+  const extra = outbox
+    .filter((o) => !have.has(o.id))
+    .map(
+      (o) => ({ ...(o.row as Partial<Message>), id: o.id, sender_id: me ?? '', hearted: false, read_at: null, created_at: o.at, image_path: null, deliver_at: null }) as Message,
+    );
+  return extra.length ? sortMessages([...extra, ...list]) : list;
+}
+
 const rowHas = (r: ChatRow, id: string) => (r.album ? r.album.some((x) => x.id === id) : r.m.id === id);
 
 /** How far up you scroll before the button back to the newest message shows. */
@@ -146,35 +179,60 @@ const viewerPhoto = (m: Message): ViewerPhoto => ({
   note: `${dayLabel(toISODate(new Date(sentAt(m))))} · ${clockLabel(sentAt(m))}`,
 });
 
-/** Drag a message to the right to reply to it. */
+/** How far you drag a message before letting go replies to it. */
+const REPLY_AT = 56;
+
+/**
+ * Drag a message to the right to reply to it. It follows your finger, then stretches like elastic past
+ * the reply point; the reply arrow grows and the phone buzzes once letting go will reply, and the
+ * message springs back with a little bounce.
+ */
 function SwipeToReply({ onReply, children }: { onReply: () => void; children: ReactNode }) {
   const c = useColors();
   const [x] = useState(() => new Animated.Value(0));
   const latest = useRef(onReply);
+  const armed = useRef(false);
   useEffect(() => {
     latest.current = onReply;
   });
   const responder = useMemo(
     () =>
-      // The gesture handlers read `latest` only while a finger is moving, never during render.
+      // The gesture handlers read `latest` and `armed` only while a finger is moving, never during render.
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         onMoveShouldSetPanResponder: (_e, g) => g.dx > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
         onPanResponderTerminationRequest: () => false,
-        onPanResponderMove: (_e, g) => x.setValue(Math.max(0, Math.min(72, g.dx))),
-        onPanResponderRelease: (_e, g) => {
-          if (g.dx > 56) latest.current();
-          Animated.spring(x, { toValue: 0, useNativeDriver: true, friction: 6 }).start();
+        onPanResponderGrant: () => {
+          armed.current = false;
         },
-        onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: true }).start(),
+        onPanResponderMove: (_e, g) => {
+          const d = Math.max(0, g.dx);
+          // Past the reply point it gets harder to pull, like a rubber band.
+          x.setValue(d <= REPLY_AT ? d : REPLY_AT + (1 - 1 / ((d - REPLY_AT) / 90 + 1)) * 60);
+          const now = d > REPLY_AT;
+          if (now && !armed.current) buzz(14);
+          armed.current = now;
+        },
+        onPanResponderRelease: () => {
+          if (armed.current) latest.current();
+          armed.current = false;
+          Animated.spring(x, { toValue: 0, useNativeDriver: true, friction: 4, tension: 120 }).start();
+        },
+        onPanResponderTerminate: () => {
+          armed.current = false;
+          Animated.spring(x, { toValue: 0, useNativeDriver: true }).start();
+        },
       }),
     [x],
   );
-  const hint = x.interpolate({ inputRange: [0, 56, 72], outputRange: [0, 1, 1] });
+  const hint = x.interpolate({ inputRange: [0, REPLY_AT * 0.4, REPLY_AT], outputRange: [0, 0.4, 1], extrapolate: 'clamp' });
+  const grow = x.interpolate({ inputRange: [0, REPLY_AT, REPLY_AT + 8, REPLY_AT + 60], outputRange: [0.5, 0.9, 1.25, 1.25], extrapolate: 'clamp' });
   return (
     <View {...responder.panHandlers}>
-      <Animated.View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center', opacity: hint }}>
-        <Glyph name="reply" color={c.accent} />
+      <Animated.View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center', opacity: hint, transform: [{ scale: grow }] }}>
+        <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft }}>
+          <Glyph name="reply" color={c.accent} size={18} />
+        </View>
       </Animated.View>
       <Animated.View style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
     </View>
@@ -296,7 +354,7 @@ function ExtraTile({ emoji, label, says, hint, wide, onPress }: { emoji: string;
   );
 }
 
-function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin' | 'bell'; label: string; danger?: boolean; onPress: () => void }) {
+function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin' | 'bell' | 'send'; label: string; danger?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
@@ -318,6 +376,18 @@ export default function Chat() {
   const coupleId = ctx?.couple.id;
   const userId = ctx?.userId;
   const [messages, setMessages] = useState<Message[]>([]);
+  // Whether the chat has loaded once, and whether the last try to open it failed.
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Texts on their way, shown right away; and the outbox as it is now, for code that runs after a wait.
+  const [outbox, setOutbox] = useState<Outgoing[]>([]);
+  const outboxRef = useRef<Outgoing[]>([]);
+  const [retryAll, setRetryAll] = useState(0);
+  // Where the message you're holding sits, so its menu opens beside it, and how it looks lit up.
+  const [menuAt, setMenuAt] = useState<{ anchor: Anchor; preview: ReactNode } | null>(null);
+  const bubbleRefs = useRef(new Map<string, ComponentRef<typeof View>>());
+  // Hearts just given, which fill up as they appear.
+  const [newHearts, setNewHearts] = useState<Set<string>>(new Set());
   const [reactions, setReactions] = useState<Map<string, Reaction[]>>(new Map());
   // Photos picked to send, which you can crop or rotate first, and the one open in the editor.
   const [drafts, setDrafts] = useState<DraftPhoto[]>([]);
@@ -525,7 +595,13 @@ export default function Chat() {
       supabase.rpc('get_letters'),
       supabase.from('messages').select('*').eq('couple_id', coupleId).not('pinned_at', 'is', null).order('pinned_at', { ascending: false }).limit(20),
     ]);
-    if (msgs.error) return;
+    if (msgs.error) {
+      setLoadFailed(true);
+      return;
+    }
+    setLoaded(true);
+    setLoadFailed(false);
+    if (outboxRef.current.some((o) => o.state === 'failed')) setRetryAll((n) => n + 1);
     if (!pinned.error) setPins((pinned.data ?? []) as Message[]);
     const loaded = (msgs.data ?? []) as Message[];
     const fresh = new Set(loaded.map((m) => m.id));
@@ -608,6 +684,8 @@ export default function Chat() {
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `couple_id=eq.${coupleId}` }, (payload) => {
         const m = payload.new as Message;
+        // A heart that just arrived fills up as it appears.
+        if (m.hearted && messagesRef.current.some((x) => x.id === m.id && !x.hearted)) setNewHearts((prev) => new Set([...prev, m.id]));
         upsert(m);
         if (focused.current && m.sender_id !== userId && !m.read_at) markRead();
       })
@@ -633,8 +711,66 @@ export default function Chat() {
     };
   }, [coupleId, userId, markRead, playEffect]);
 
+  /** Changes the outbox, and keeps it on the phone. */
+  const changeOutbox = useCallback(
+    (change: (list: Outgoing[]) => Outgoing[]) => {
+      const next = change(outboxRef.current);
+      outboxRef.current = next;
+      setOutbox(next);
+      if (userId) {
+        const key = outboxKey(userId);
+        (next.length ? AsyncStorage.setItem(key, JSON.stringify(next)) : AsyncStorage.removeItem(key)).catch(() => {});
+      }
+    },
+    [userId],
+  );
+
+  /** Tries to put a waiting text in the database. */
+  const deliver = useCallback(
+    async (item: Outgoing) => {
+      changeOutbox((list) => list.map((o) => (o.id === item.id ? { ...o, state: 'sending' } : o)));
+      try {
+        const data = await insertMessage(item.row, item.plain);
+        setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data, ...prev]));
+        changeOutbox((list) => list.filter((o) => o.id !== item.id));
+      } catch {
+        changeOutbox((list) => list.map((o) => (o.id === item.id ? { ...o, state: 'failed' } : o)));
+      }
+    },
+    [changeOutbox],
+  );
+
+  // Texts that didn't go get another try when the app reopens or the chat loads again.
+  useEffect(() => {
+    if (retryAll) outboxRef.current.filter((o) => o.state === 'failed').forEach(deliver);
+  }, [retryAll, deliver]);
+
+  // Texts still on their way show as the newest messages, until the database has them.
+  const shownMessages = useMemo(() => withOutbox(messages, outbox, userId), [messages, outbox, userId]);
+  const outgoing = useMemo(() => new Map(outbox.map((o) => [o.id, o])), [outbox]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
-  const rows = useMemo(() => toRows(messages), [messages]);
+  const rows = useMemo(() => toRows(shownMessages), [shownMessages]);
+
+  // Texts that hadn't gone when the app last closed come back, and get one more try.
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    AsyncStorage.getItem(outboxKey(userId))
+      .then((saved) => {
+        if (!alive || !saved) return;
+        const list = (JSON.parse(saved) as Outgoing[]).filter((o) => o && typeof o.id === 'string' && o.row);
+        if (!list.length) return;
+        const have = new Set(outboxRef.current.map((o) => o.id));
+        const back = list.filter((o) => !have.has(o.id)).map((o) => ({ ...o, state: 'failed' as const }));
+        outboxRef.current = [...back, ...outboxRef.current];
+        setOutbox(outboxRef.current);
+        setRetryAll((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
   // Redraws the messages when reactions change, a voice note starts or stops loading, an older quoted
   // message arrives, or a message glows after a tapped quote.
   // A song you just sent (or that just arrived) reaches Our soundtrack a moment after its message. If
@@ -656,8 +792,8 @@ export default function Chat() {
   }, [messages, songsLoaded, songsByKey, reloadSongs]);
 
   const listExtra = useMemo(
-    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours }),
-    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours],
+    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours, newHearts }),
+    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours, newHearts],
   );
   const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at && showable(m, userId)).map(viewerPhoto), [messages, userId]);
 
@@ -667,6 +803,8 @@ export default function Chat() {
     if (!wantMsg || !hasMessages) return;
     const t = setTimeout(() => {
       setWantMsg(null);
+      // Declared further down, after the early return; it only runs once the screen has drawn.
+      // eslint-disable-next-line react-hooks/immutability
       revealById(wantMsg);
     }, 300);
     return () => clearTimeout(t);
@@ -685,8 +823,8 @@ export default function Chat() {
     setPhotoQuote(null);
   }
 
-  async function send(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect, how?: How) {
-    setError('');
+  /** The row a new message goes in as: with its effect, tone or secret, and a plain one for before the database knew about those. */
+  function messageRow(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect, how?: How) {
     const row = { couple_id: couple.id, body, image_path: imagePath, ...answers(), deliver_at: deliverAt?.toISOString() ?? null };
     const fancy: typeof row & { effect?: Effect; tone?: Tone; secret?: boolean; spicy?: string; view_once?: boolean; pair_ask?: boolean; pair_of?: string } = {
       ...row,
@@ -698,21 +836,48 @@ export default function Chat() {
         ? { secret: true, spicy: how.spicy.cover, view_once: how.spicy.viewOnce, pair_ask: how.spicy.askBack, ...(how.spicy.pairOf ? { pair_of: how.spicy.pairOf } : {}) }
         : {}),
     };
-    let { data, error: err } = await supabase.from('messages').insert(fancy).select().single();
-    // Before the database knows about effects or loud and whisper, send the message plainly. A secret
+    // Before the database knows about effects or loud and whisper, the message goes plainly. A secret
     // never goes plainly: it waits until it can go as a secret.
-    if (err && (effect || how?.tone) && !how?.secret && !how?.spicy && /effect|tone/i.test(err.message)) {
-      ({ data, error: err } = await supabase.from('messages').insert(row).select().single());
-      effect = undefined;
-    }
-    if (err) throw err;
-    if (effect) {
+    const plain = (effect || how?.tone) && !how?.secret && !how?.spicy ? row : null;
+    return { fancy, plain };
+  }
+
+  async function send(body: string | null, imagePath: string | null, deliverAt?: Date, effect?: Effect, how?: How) {
+    setError('');
+    const { fancy, plain } = messageRow(body, imagePath, deliverAt, effect, how);
+    const data = await insertMessage(fancy, plain);
+    if (effect && data.effect) {
       played.current.add(data.id);
       playEffect(effect);
     }
     clearAnswer();
-    setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
+    setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data, ...prev]));
     toNewest();
+  }
+
+  /**
+   * Sends a text the moment you tap Send: it shows in the chat at once and goes in the background. If it
+   * doesn't go, it stays, marked so you can tap it to try again.
+   */
+  function sendNow(body: string, effect?: Effect, how?: How) {
+    setError('');
+    const id = randomUUID();
+    const { fancy, plain } = messageRow(body, null, undefined, effect, how);
+    const item: Outgoing = { id, row: { ...fancy, id }, plain: plain ? { ...plain, id } : null, at: new Date().toISOString(), state: 'sending' };
+    changeOutbox((list) => [...list, item]);
+    if (effect) {
+      played.current.add(id);
+      playEffect(effect);
+    }
+    clearAnswer();
+    toNewest();
+    deliver(item);
+  }
+
+  /** Lets go of a text that didn't send. */
+  function dropOutgoing(id: string) {
+    setMenu(null);
+    changeOutbox((list) => list.filter((o) => o.id !== id));
   }
 
   /** Scrolls down to the newest message. */
@@ -737,10 +902,13 @@ export default function Chat() {
         setEditing(null);
         composer.current?.setText(stash.current);
         stash.current = '';
-      } else {
+      } else if (deliverAt) {
+        // A text for later goes straight to the database, which holds it until then.
         await send(body, null, deliverAt, effect, how);
+      } else {
+        sendNow(body, effect, how);
         // An emoji on its own bursts up both screens (hearts, kisses, laughs and more), unless it's a secret.
-        const burst = deliverAt || how?.secret ? null : burstFor(body);
+        const burst = how?.secret ? null : burstFor(body);
         if (burst) room.sendHearts(burst);
       }
     } catch (e) {
@@ -930,15 +1098,39 @@ export default function Chat() {
     room.openListen({ id: song.id, key: song.key, url: song.url, title: info.title, artist: info.artist, cover: info.cover });
   }
 
-  async function toggleHeart(m: Message) {
+  /** Holding a message: the chat dims, the message stays lit where it is, and its menu opens beside it. */
+  function openMenu(m: Message, key: string, preview: ReactNode) {
     if (m.unsent_at) return;
-    if (!m.hearted) room.sendHearts();
+    buzz(10);
+    const mine = m.sender_id === userId;
+    const open = (anchor: Anchor, lit: ReactNode) => {
+      setMenu(m);
+      setMenuAt({ anchor, preview: lit });
+    };
+    const node = bubbleRefs.current.get(key);
+    // If the message can't be found on screen, the menu opens near the top without the lit copy.
+    if (!node) return open({ x: 16, y: 160, w: 0, h: 0, mine }, null);
+    node.measureInWindow((x, y, w, h) => (w > 0 && h > 0 ? open({ x, y, w, h, mine }, preview) : open({ x: 16, y: 160, w: 0, h: 0, mine }, null)));
+  }
+
+  async function toggleHeart(m: Message) {
+    if (m.unsent_at || outgoing.has(m.id)) return;
+    if (!m.hearted) {
+      room.sendHearts();
+      setNewHearts((prev) => new Set([...prev, m.id]));
+    }
     setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, hearted: !m.hearted } : x)));
     await supabase.from('messages').update({ hearted: !m.hearted }).eq('id', m.id);
   }
 
   // One tap opens a photo; two quick taps send a heart.
   function tap(m: Message) {
+    // A text that didn't send goes again when you tap it.
+    const out = outgoing.get(m.id);
+    if (out) {
+      if (out.state === 'failed') deliver(out);
+      return;
+    }
     const at = now();
     const last = lastTap.current;
     if (last.id === m.id && at - last.at < 300) {
@@ -1132,7 +1324,7 @@ export default function Chat() {
 
   /** Scrolls to a message and makes it glow for a moment. */
   function jumpTo(id: string, list: Message[]) {
-    const index = toRows(list).findIndex((r) => rowHas(r, id));
+    const index = toRows(withOutbox(list, outboxRef.current, userId)).findIndex((r) => rowHas(r, id));
     if (index < 0) return;
     jumpTries.current = 0;
     listRef.current?.scrollToIndex({ index, animated: !reduced, viewPosition: 0.5 });
@@ -1160,6 +1352,7 @@ export default function Chat() {
   const lastMineId = messages.find((m) => m.sender_id === userId && !waiting(m))?.id;
   const status = room.partnerTyping ? 'typing…' : room.partnerOnline ? 'Here now' : 'Just the two of you';
   const menuMine = menu?.sender_id === userId;
+  const menuOut = menu ? outgoing.get(menu.id) : undefined;
   const menuEditable = !!menu && menuMine && changeable(menu);
   const myReaction = menu ? (reactions.get(menu.id)?.find((r) => r.user_id === userId)?.emoji ?? null) : null;
 
@@ -1343,13 +1536,19 @@ export default function Chat() {
               )
             }
             ListEmptyComponent={
-              <T muted style={{ textAlign: 'center', marginTop: space.xl, transform: [{ scaleY: -1 }] }}>
-                Say hi to {partner.name}. Only the two of you can read this chat.
-              </T>
+              !loaded ? undefined : (
+                <T muted style={{ textAlign: 'center', marginTop: space.xl, transform: [{ scaleY: -1 }] }}>
+                  Say hi to {partner.name}. Only the two of you can read this chat.
+                </T>
+              )
             }
             renderItem={({ item: row, index }) => {
               const { m, album } = row;
               const members = album ?? [m];
+              const out = outgoing.get(m.id);
+              // Holding it lights it up where it is, ringed, while its menu opens beside it. The lit copy is set below, once the bubble is drawn.
+              const lit: { node: ReactNode } = { node: null };
+              const hold = (x: Message) => openMenu(x, row.key, lit.node);
               const caption = album ? album[0].body : m.body;
               const mine = m.sender_id === userId;
               const unsent = !!m.unsent_at;
@@ -1393,7 +1592,7 @@ export default function Chat() {
                   {m.reply_to && (
                     <Pressable
                       onPress={() => quoted && openQuoted(quoted)}
-                      onLongPress={() => setMenu(m)}
+                      onLongPress={() => hold(m)}
                       delayLongPress={350}
                       disabled={!canOpenQuote}
                       accessibilityRole={canOpenQuote ? 'button' : undefined}
@@ -1430,7 +1629,7 @@ export default function Chat() {
                   {m.quote_photo && (
                     <Pressable
                       onPress={() => setViewer({ photos: [{ path: m.quote_photo!, caption: null, note: m.quote_day ? `Photo of the day · ${dayLabel(m.quote_day)}` : 'Photo of the day' }], start: 0 })}
-                      onLongPress={() => setMenu(m)}
+                      onLongPress={() => hold(m)}
                       delayLongPress={350}
                       accessibilityRole="button"
                       accessibilityLabel={`In reply to ${mine ? `${partner.name}'s` : 'your'} photo of the day`}
@@ -1462,7 +1661,7 @@ export default function Chat() {
                     </Pressable>
                   )}
                   {album ? (
-                    <AlbumGrid photos={album} onTap={tap} onHold={setMenu} />
+                    <AlbumGrid photos={album} onTap={tap} onHold={(x) => hold(x)} />
                   ) : m.spicy ? (
                     <SpicyPhoto
                       m={m}
@@ -1537,7 +1736,7 @@ export default function Chat() {
               const bubble = (
                 <Pressable
                   onPress={() => tap(m)}
-                  onLongPress={() => !unsent && setMenu(m)}
+                  onLongPress={() => !unsent && hold(m)}
                   delayLongPress={350}
                   accessibilityRole="button"
                   accessibilityLabel={
@@ -1569,6 +1768,11 @@ export default function Chat() {
                   )}
                 </Pressable>
               );
+              // A plain object made for this row just above, filled in now that the bubble exists; nothing reads it until a hold.
+              // eslint-disable-next-line react-hooks/immutability
+              lit.node = (
+                <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', margin: -3, padding: 3, borderRadius: radius.lg + 3, backgroundColor: c.surface }}>{bubble}</View>
+              );
               return (
                 <View style={{ gap: 2 }}>
                   {newDay && (
@@ -1583,20 +1787,27 @@ export default function Chat() {
                         style={{ position: 'absolute', left: -space.lg, right: -space.lg, top: -4, bottom: -4, backgroundColor: alpha(c.accent, dark ? 0.26 : 0.18), opacity: glow }}
                       />
                     )}
-                    <SwipeToReply onReply={() => !unsent && startReply(m)}>
-                      <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending ? 0.7 : 1 }}>
-                        {tone ? (
-                          <ToneIn tone={tone} fresh={fresh}>
-                            {bubble}
-                          </ToneIn>
-                        ) : (
-                          bubble
-                        )}
+                    <SwipeToReply onReply={() => !unsent && !out && startReply(m)}>
+                      <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending || out ? 0.7 : 1 }}>
+                        <View
+                          collapsable={false}
+                          ref={(v) => {
+                            if (v) bubbleRefs.current.set(row.key, v);
+                            else bubbleRefs.current.delete(row.key);
+                          }}>
+                          {tone ? (
+                            <ToneIn tone={tone} fresh={fresh}>
+                              {bubble}
+                            </ToneIn>
+                          ) : (
+                            bubble
+                          )}
+                        </View>
                         {(hearted.length > 0 || list.length > 0) && (
                           <Row gap={4} style={{ marginTop: -8, marginHorizontal: 8 }}>
                             {hearted.map((x) => (
                               <View key={x.id} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 }}>
-                                <Glyph name="heart" color={c.accent} size={12} />
+                                <LiquidHeart animate={newHearts.has(x.id)} />
                               </View>
                             ))}
                             {list.map(({ r, on }) => (
@@ -1620,8 +1831,23 @@ export default function Chat() {
                             m.spicy && mine && !unsent ? spicyStatus(m, partner.name) : null,
                             m.secret && !m.spicy && mine && !unsent ? (m.revealed_at ? '🙈 Scratched' : '🙈 Not scratched yet') : null,
                             members.some((x) => reminders.has(x.id)) ? '🔔' : null,
-                            mine && !pending && m.id === lastMineId ? (m.read_at ? 'Seen' : 'Sent') : null,
+                            mine && !pending && !out && m.id === lastMineId ? (m.read_at ? 'Seen' : 'Sent') : null,
+                            out?.state === 'sending' ? 'Sending…' : null,
                           ].filter(Boolean);
+                          if (out?.state === 'failed') {
+                            return (
+                              <Pressable
+                                onPress={() => deliver(out)}
+                                accessibilityRole="button"
+                                accessibilityHint="Sends it again"
+                                hitSlop={6}
+                                style={{ marginHorizontal: 6, marginTop: 2 }}>
+                                <T variant="fine" color={c.danger} style={{ fontWeight: '700' }} accessibilityLiveRegion="polite">
+                                  Didn’t send. Tap to try again.
+                                </T>
+                              </Pressable>
+                            );
+                          }
                           return notes.length ? (
                             <T variant="fine" style={{ marginHorizontal: 6, marginTop: 2 }}>
                               {notes.join(' · ')}
@@ -1635,6 +1861,21 @@ export default function Chat() {
               );
             }}
           />
+          {/* Until the chat has loaded once: soft message shapes, or a way to try again. */}
+          {!loaded && !shownMessages.length ? (
+            <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>
+              {loadFailed ? (
+                <ChatLoadFailed
+                  onRetry={() => {
+                    setLoadFailed(false);
+                    load().then(markRead);
+                  }}
+                />
+              ) : (
+                <ChatSkeleton />
+              )}
+            </View>
+          ) : null}
           {away && (
             <Pressable
               onPress={toNewest}
@@ -1828,8 +2069,37 @@ export default function Chat() {
         )}
       </KeyboardPad>
 
-      <Sheet open={!!menu} onClose={() => setMenu(null)}>
-        {menu && (
+      <MessageMenu anchor={menu ? (menuAt?.anchor ?? null) : null} preview={menuAt?.preview ?? null} onClose={() => setMenu(null)}>
+        {menu && menuOut ? (
+          <>
+            <T variant="fine" style={{ paddingHorizontal: space.xs }}>
+              {menuOut.state === 'failed' ? 'This message didn’t send.' : 'Sending…'}
+            </T>
+            {menu.body ? (
+              <MenuRow
+                icon="copy"
+                label="Copy"
+                onPress={() => {
+                  Clipboard.setStringAsync(menu.body ?? '').catch(() => {});
+                  setMenu(null);
+                }}
+              />
+            ) : null}
+            {menuOut.state === 'failed' ? (
+              <>
+                <MenuRow
+                  icon="send"
+                  label="Try again"
+                  onPress={() => {
+                    setMenu(null);
+                    deliver(menuOut);
+                  }}
+                />
+                <HoldToConfirm label="Hold to delete" onDone={() => dropOutgoing(menuOut.id)} />
+              </>
+            ) : null}
+          </>
+        ) : menu ? (
           <>
             <Row style={{ justifyContent: 'space-between' }}>
               {REACTIONS.map((e) => (
@@ -1839,7 +2109,16 @@ export default function Chat() {
                   accessibilityRole="button"
                   accessibilityLabel={`React ${e}`}
                   accessibilityState={{ selected: myReaction === e }}
-                  style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: myReaction === e ? c.accentSoft : c.surface }}>
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    maxWidth: 44,
+                    height: 40,
+                    borderRadius: 20,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: myReaction === e ? c.accentSoft : 'transparent',
+                    transform: [{ scale: pressed ? 1.25 : 1 }],
+                  })}>
                   <T style={{ fontSize: 24, lineHeight: 30 }}>{e}</T>
                 </Pressable>
               ))}
@@ -1868,12 +2147,17 @@ export default function Chat() {
                 />
               ) : null}
               {menuEditable && menu.body && !menu.talk_card && !menu.daily_day ? <MenuRow icon="edit" label="Change message" onPress={() => startEdit(menu)} /> : null}
-              {menuEditable ? <MenuRow icon="trash" label={waiting(menu) ? 'Cancel sending' : 'Unsend'} danger onPress={() => unsend(menu)} /> : null}
             </View>
+            {/* Unsending can't be undone, so it sits apart and has to be held. */}
+            {menuEditable ? (
+              <View style={{ borderTopWidth: 1, borderTopColor: c.line, paddingTop: space.xs }}>
+                <HoldToConfirm label={waiting(menu) ? 'Hold to cancel sending' : 'Hold to unsend'} doneLabel="Keep holding…" onDone={() => unsend(menu)} />
+              </View>
+            ) : null}
             {menuMine && !menuEditable ? <T variant="fine">You can change or unsend a message for 15 minutes after sending it.</T> : null}
           </>
-        )}
-      </Sheet>
+        ) : null}
+      </MessageMenu>
 
       <Sheet open={scheduling} onClose={() => setScheduling(false)}>
         <T variant="heading">Send later</T>
