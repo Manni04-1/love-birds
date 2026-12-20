@@ -1,16 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { reportProblem } from '@/lib/crash-reports';
 import { router, useFocusEffect } from 'expo-router';
-import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, AppState, FlatList, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { LiquidHeart } from '@/components/chat-feel';
 import { Photo } from '@/components/photo';
+import { PhotoAlbum, type AlbumPhoto, type AlbumSource } from '@/components/photo-album';
 import { MemoryBook } from '@/components/memory-book';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
-import { Button, Chip, Empty, ErrorText, Field, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
+import { Button, Empty, ErrorText, Field, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { parseISODate, shortDate, toISODate, today } from '@/lib/dates';
+import { go } from '@/lib/go';
+import { likeDailyPhoto } from '@/lib/daily';
 import { useMemoryComments, type MemoryComment } from '@/lib/memory-comments';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -27,14 +31,6 @@ const MODES: { key: Mode; label: string }[] = [
   { key: 'places', label: 'Places' },
 ];
 
-type Source = 'memory' | 'daily' | 'chat';
-type AlbumPhoto = ViewerPhoto & { day: string; source: Source; key: string };
-const SOURCES: { key: Source | 'all'; label: string }[] = [
-  { key: 'all', label: 'Everything' },
-  { key: 'memory', label: 'Memories' },
-  { key: 'daily', label: 'Photo of the day' },
-  { key: 'chat', label: 'Chat' },
-];
 
 /** Set while the memory book is on screen, so if Love Birds closes with it open, Memories starts on Timeline next time. */
 const BOOK_OPEN = 'memory-book-open';
@@ -116,19 +112,32 @@ export default function Memories() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [commentError, setCommentError] = useState('');
-  const [source, setSource] = useState<Source | 'all'>('all');
+  const [source, setSource] = useState<AlbumSource | 'all'>('all');
   const [extra, setExtra] = useState<AlbumPhoto[]>([]);
+  const [extraState, setExtraState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Hearts given just now, so only those fill up; the ones already there just show.
+  const [newHearts, setNewHearts] = useState<Set<string>>(() => new Set());
+  const [albumNote, setAlbumNote] = useState('');
+  // The memory to scroll to on Timeline after "Open the memory" in the photos.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const timelineRef = useRef<FlatList<Memory>>(null);
   const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number; slideshow?: boolean } | null>(null);
 
   const load = useCallback(async () => {
     if (!coupleId) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('memories')
       .select('*, memory_loves(user_id)')
       .eq('couple_id', coupleId)
       .order('happened_on', { ascending: false })
       .order('created_at', { ascending: false });
-    setMemories((data ?? []) as Memory[]);
+    // On a bad connection keep what's on screen rather than emptying it.
+    if (error) setLoadFailed(true);
+    else {
+      setLoadFailed(false);
+      setMemories((data ?? []) as Memory[]);
+    }
     setLoaded(true);
   }, [coupleId]);
 
@@ -140,19 +149,44 @@ export default function Memories() {
       supabase.rpc('get_daily_photos', { p_from: '2000-01-01', p_to: toISODate(today()) }),
       supabase.from('messages').select('*').eq('couple_id', coupleId).not('image_path', 'is', null).is('unsent_at', null).order('created_at', { ascending: false }).limit(300),
     ]);
-    const out: AlbumPhoto[] = [];
-    for (const p of (daily.data ?? []) as { day: string; user_id: string; photo_path: string | null; caption: string | null }[]) {
-      if (p.photo_path) out.push({ key: `d-${p.day}-${p.user_id}`, path: p.photo_path, caption: p.caption, day: p.day, source: 'daily', note: `Photo of the day · ${shortDate(p.day)}` });
+    if (daily.error && chat.error) {
+      setExtraState((s) => (s === 'ready' ? s : 'failed'));
+      return;
     }
-    for (const m of (chat.data ?? []) as { id: string; image_path: string; created_at: string; sender_id: string; secret?: boolean | null; revealed_at?: string | null; spicy?: string | null }[]) {
+    const out: AlbumPhoto[] = [];
+    for (const p of (daily.data ?? []) as { day: string; user_id: string; photo_path: string | null; caption: string | null; liked_at?: string | null }[]) {
+      if (p.photo_path)
+        out.push({
+          key: `d-${p.day}-${p.user_id}`,
+          path: p.photo_path,
+          caption: p.caption,
+          day: p.day,
+          source: 'daily',
+          note: `Photo of the day · ${shortDate(p.day)}`,
+          hearted: !!p.liked_at,
+          ownerId: p.user_id,
+          mine: p.user_id === userId0,
+        });
+    }
+    for (const m of (chat.data ?? []) as {
+      id: string;
+      image_path: string;
+      created_at: string;
+      sender_id: string;
+      hearted?: boolean | null;
+      secret?: boolean | null;
+      revealed_at?: string | null;
+      spicy?: string | null;
+    }[]) {
       // Spicy photos stay in the chat, never in Memories.
       if (m.spicy) continue;
       // A secret photo your partner sent stays out of the album until you've scratched it off in the chat.
       if (m.secret && !m.revealed_at && m.sender_id !== userId0) continue;
       const day = toISODate(new Date(m.created_at));
-      out.push({ key: `c-${m.id}`, path: m.image_path, caption: null, day, source: 'chat', note: `From your chat · ${shortDate(day)}` });
+      out.push({ key: `c-${m.id}`, path: m.image_path, caption: null, day, source: 'chat', note: `From your chat · ${shortDate(day)}`, hearted: !!m.hearted, messageId: m.id, mine: m.sender_id === userId0 });
     }
     setExtra(out);
+    setExtraState('ready');
   }, [coupleId, userId0]);
 
   useEffect(() => {
@@ -197,12 +231,23 @@ export default function Memories() {
     () => memories.filter((m) => m.photo_path).map((m) => ({ path: m.photo_path!, caption: m.caption, note: [shortDate(m.happened_on), m.place].filter(Boolean).join(' · ') })),
     [memories],
   );
-  const album = useMemo<AlbumPhoto[]>(() => {
+  const allPhotos = useMemo<AlbumPhoto[]>(() => {
     const own: AlbumPhoto[] = memories
       .filter((m) => m.photo_path)
-      .map((m) => ({ key: `m-${m.id}`, path: m.photo_path!, caption: m.caption, day: m.happened_on, source: 'memory', note: [shortDate(m.happened_on), m.place].filter(Boolean).join(' · ') }));
-    return [...own, ...extra].filter((p) => source === 'all' || p.source === source).sort((a, b) => b.day.localeCompare(a.day));
-  }, [memories, extra, source]);
+      .map((m) => ({
+        key: `m-${m.id}`,
+        path: m.photo_path!,
+        caption: m.caption,
+        day: m.happened_on,
+        source: 'memory',
+        note: [shortDate(m.happened_on), m.place].filter(Boolean).join(' · '),
+        hearted: !!m.memory_loves?.some((l) => l.user_id === userId0),
+        memoryId: m.id,
+        mine: m.created_by === userId0,
+      }));
+    return [...own, ...extra].sort((a, b) => b.day.localeCompare(a.day));
+  }, [memories, extra, userId0]);
+  const album = useMemo(() => allPhotos.filter((p) => source === 'all' || p.source === source), [allPhotos, source]);
   const onThisDay = useMemo(() => {
     const t = today();
     return memories.filter((m) => {
@@ -218,6 +263,26 @@ export default function Memories() {
     }
     return [...groups.entries()].sort((a, b) => (a[0] === 'Somewhere special' ? 1 : b[0] === 'Somewhere special' ? -1 : b[1].length - a[1].length || a[0].localeCompare(b[0])));
   }, [memories]);
+
+  // A note above the photos goes away by itself after a few seconds.
+  useEffect(() => {
+    if (!albumNote) return;
+    const t = setTimeout(() => setAlbumNote(''), 5000);
+    return () => clearTimeout(t);
+  }, [albumNote]);
+
+  // After "Open the memory" in the photos, bring that memory into view on Timeline.
+  useEffect(() => {
+    if (mode !== 'timeline' || !focusId) return;
+    const index = memories.findIndex((m) => m.id === focusId);
+    if (index < 0) return;
+    const t = setTimeout(() => timelineRef.current?.scrollToIndex({ index, viewPosition: 0.1, animated: true }), 250);
+    const clear = setTimeout(() => setFocusId(null), 2600);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(clear);
+    };
+  }, [mode, focusId, memories]);
 
   useEffect(() => {
     if (!coupleId) return;
@@ -261,6 +326,7 @@ export default function Memories() {
 
   async function toggleLove(m: Memory) {
     const loved = !!m.memory_loves?.some((l) => l.user_id === userId);
+    if (!loved) setNewHearts((prev) => new Set([...prev, `m-${m.id}`]));
     setMemories((prev) =>
       prev.map((x) =>
         x.id === m.id
@@ -270,6 +336,39 @@ export default function Memories() {
     );
     if (loved) await supabase.from('memory_loves').delete().eq('memory_id', m.id).eq('user_id', userId);
     else await supabase.from('memory_loves').insert({ memory_id: m.id });
+  }
+
+  /** A heart from the photos: loves a memory, hearts a chat photo or loves your partner's photo of the day. */
+  async function heartPhoto(p: AlbumPhoto) {
+    setAlbumNote('');
+    if (p.source === 'memory') {
+      const m = memories.find((x) => x.id === p.memoryId);
+      if (m) await toggleLove(m);
+      return;
+    }
+    if (p.source === 'daily' && p.mine) {
+      setAlbumNote('That’s your own photo of the day, so only your partner can love it.');
+      return;
+    }
+    const on = !p.hearted;
+    if (on) setNewHearts((prev) => new Set([...prev, p.key]));
+    const flip = (v: boolean) => setExtra((prev) => prev.map((x) => (x.key === p.key ? { ...x, hearted: v } : x)));
+    flip(on);
+    try {
+      if (p.source === 'chat') {
+        const { error } = await supabase.from('messages').update({ hearted: on }).eq('id', p.messageId!);
+        if (error) throw error;
+      } else await likeDailyPhoto(p.day, on);
+    } catch (e) {
+      flip(!on);
+      setAlbumNote(friendlyError(e));
+    }
+  }
+
+  async function deleteMemoryNow(id: string) {
+    const { error } = await supabase.from('memories').delete().eq('id', id);
+    if (error) setAlbumNote(friendlyError(error));
+    load();
   }
 
   function confirmDelete(m: Memory) {
@@ -289,7 +388,13 @@ export default function Memories() {
 
   const timeline = (
     <FlatList
+      ref={timelineRef}
       data={memories}
+      onScrollToIndexFailed={({ index, averageItemLength }) => {
+        // Rows haven't been measured that far down yet: jump near it, then try again.
+        timelineRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+        setTimeout(() => timelineRef.current?.scrollToIndex({ index, viewPosition: 0.1, animated: true }), 120);
+      }}
       keyExtractor={(m) => m.id}
       contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, paddingBottom: tabBarInset + space.xl, gap: space.md }}
       ListEmptyComponent={loaded ? <Empty>No memories yet. Tap + to save your first one together.</Empty> : undefined}
@@ -329,7 +434,7 @@ export default function Memories() {
             )}
             <Pressable
               onLongPress={() => confirmDelete(m)}
-              style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.xl, overflow: 'hidden' }}>
+              style={{ backgroundColor: c.surface, borderColor: focusId === m.id ? c.accent : c.line, borderWidth: focusId === m.id ? 2 : 1, borderRadius: radius.xl, overflow: 'hidden' }}>
               {m.photo_path && (
                 <Pressable onPress={() => openMemoryPhoto(m)} onLongPress={() => confirmDelete(m)} accessibilityRole="imagebutton" accessibilityLabel={`Open photo: ${m.caption}`}>
                   <Photo path={m.photo_path} style={{ width: '100%', aspectRatio: 4 / 3 }} label={m.caption} />
@@ -349,7 +454,7 @@ export default function Memories() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: loved }}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: loved ? c.accentSoft : c.surface2, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
-                    <Glyph name={loved ? 'heart' : 'heartOutline'} color={loved ? c.accent : c.muted} size={15} />
+                    {loved ? <LiquidHeart animate={newHearts.has(`m-${m.id}`)} size={15} /> : <Glyph name="heartOutline" color={c.muted} size={15} />}
                     <T variant="small" color={loved ? c.accent : c.muted} style={{ fontWeight: '700' }}>
                       {loved ? 'Loved' : 'Love'}
                     </T>
@@ -364,42 +469,37 @@ export default function Memories() {
     />
   );
 
-  // The album: every photo, a month at a time, three to a row.
-  const months: { month: string; photos: { photo: AlbumPhoto; index: number }[] }[] = [];
-  album.forEach((photo, index) => {
-    const month = monthOf(photo.day);
-    const last = months[months.length - 1];
-    if (last?.month === month) last.photos.push({ photo, index });
-    else months.push({ month, photos: [{ photo, index }] });
-  });
   const albumView = (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabBarInset + space.xl, gap: space.md }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-        {SOURCES.map((s) => (
-          <Chip key={s.key} label={s.label} selected={source === s.key} onPress={() => setSource(s.key)} />
-        ))}
-      </ScrollView>
-      {loaded && !album.length && <Empty>No photos here yet. Photos from memories, your photo of the day and your chat all collect here.</Empty>}
-      {months.map((g) => (
-        <View key={g.month} style={{ gap: space.sm }}>
-          <T variant="strong" muted>
-            {g.month}
-          </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
-            {g.photos.map(({ photo, index }) => (
-              <Pressable
-                key={photo.key}
-                onPress={() => setViewer({ photos: album, start: index })}
-                accessibilityRole="imagebutton"
-                accessibilityLabel={photo.caption ? `Open photo: ${photo.caption}` : 'Open photo'}
-                style={{ width: '32.8%', aspectRatio: 1 }}>
-                <Photo path={photo.path} style={{ flex: 1, borderRadius: 6 }} label={photo.caption ?? undefined} />
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      ))}
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      {albumNote ? (
+        <T variant="small" muted style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+          {albumNote}
+        </T>
+      ) : null}
+      <PhotoAlbum
+        photos={album}
+        all={allPhotos}
+        source={source}
+        onSource={setSource}
+        loaded={loaded && extraState !== 'loading'}
+        failed={loadFailed && extraState === 'failed'}
+        onRetry={() => {
+          setExtraState('loading');
+          load();
+          loadExtra();
+        }}
+        newHearts={newHearts}
+        partnerName={partner.name}
+        onOpen={(index) => setViewer({ photos: album, start: index })}
+        onHeart={heartPhoto}
+        onShowInChat={(p) => p.messageId && go({ pathname: '/chat', params: { msg: p.messageId } })}
+        onOpenMemory={(p) => {
+          setFocusId(p.memoryId ?? null);
+          setMode('timeline');
+        }}
+        onDelete={(p) => p.memoryId && deleteMemoryNow(p.memoryId)}
+      />
+    </View>
   );
 
   const placesView = (

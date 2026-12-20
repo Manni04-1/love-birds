@@ -282,16 +282,24 @@ export function ChatSkeleton() {
 }
 
 /** When the chat couldn't open: says so plainly, with a way to try again. */
-export function ChatLoadFailed({ onRetry }: { onRetry: () => void }) {
+export function ChatLoadFailed({
+  onRetry,
+  title = 'Couldn’t open the chat',
+  body = 'Check the internet connection. Anything you send is kept and goes once you’re back online.',
+}: {
+  onRetry: () => void;
+  title?: string;
+  body?: string;
+}) {
   const c = useColors();
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md }}>
       <T style={{ fontSize: 36, lineHeight: 44 }}>📡</T>
       <T variant="strong" style={{ textAlign: 'center' }}>
-        Couldn’t open the chat
+        {title}
       </T>
       <T variant="small" muted style={{ textAlign: 'center' }}>
-        Check the internet connection. Anything you send is kept and goes once you’re back online.
+        {body}
       </T>
       <Pressable
         onPress={onRetry}
