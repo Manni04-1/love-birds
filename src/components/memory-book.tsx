@@ -494,7 +494,8 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
             <Pressable
               onPress={() => onComment(m)}
               accessibilityRole="button"
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
+              // Full width: on Android a bold label in a shrink-to-fit pill got cut off ("Write a").
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'stretch', paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
               <Glyph name="edit" color={PAPER.ink} size={16} />
               <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
                 Write a comment
