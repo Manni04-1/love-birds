@@ -84,9 +84,11 @@ export type Message = {
   /** The photo of the day this message answers, and the day it was for. */
   quote_photo?: string | null;
   quote_day?: string | null;
-  /** When the message was pinned to the top of the chat, and by whom. */
+  /** The latest pin on the message, and who made it. */
   pinned_at?: string | null;
   pinned_by?: string | null;
+  /** Everyone's pin on the message: user id to when they pinned it. Missing until own-pins.sql has run. */
+  pins?: Record<string, string> | null;
   /** Sent with hearts, confetti, kisses or stars filling the screen. */
   effect?: string | null;
   /** A talk deck card sent into the chat: its deck (light, deep, flirty or erotic). The question is the body. */
