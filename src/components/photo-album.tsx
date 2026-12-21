@@ -113,7 +113,7 @@ function GridSkeleton({ size }: { size: number }) {
   );
 }
 
-function MenuRow({ icon, label, onPress }: { icon: 'photo' | 'heart' | 'heartOutline' | 'chat' | 'sparkles'; label: string; onPress: () => void }) {
+function MenuRow({ icon, label, onPress }: { icon: 'photo' | 'heart' | 'heartOutline' | 'chat' | 'sparkles' | 'edit'; label: string; onPress: () => void }) {
   const c = useColors();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
@@ -141,6 +141,7 @@ export function PhotoAlbum({
   onHeart,
   onShowInChat,
   onOpenMemory,
+  onEditMemory,
   onDelete,
 }: {
   /** The photos shown, newest first. */
@@ -158,6 +159,7 @@ export function PhotoAlbum({
   onHeart: (p: AlbumPhoto) => void;
   onShowInChat: (p: AlbumPhoto) => void;
   onOpenMemory: (p: AlbumPhoto) => void;
+  onEditMemory: (p: AlbumPhoto) => void;
   onDelete: (p: AlbumPhoto) => void;
 }) {
   const c = useColors();
@@ -328,6 +330,16 @@ export function PhotoAlbum({
                 onPress={() => {
                   close();
                   onOpenMemory(m);
+                }}
+              />
+            ) : null}
+            {m.source === 'memory' && m.mine ? (
+              <MenuRow
+                icon="edit"
+                label="Edit the memory"
+                onPress={() => {
+                  close();
+                  onEditMemory(m);
                 }}
               />
             ) : null}
