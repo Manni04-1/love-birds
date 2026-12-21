@@ -371,6 +371,8 @@ export default function Memories() {
     load();
   }
 
+  const editMemory = (id: string) => router.push({ pathname: '/new-memory', params: { edit: id } });
+
   function confirmDelete(m: Memory) {
     if (m.created_by !== userId) return;
     Alert.alert('Delete this memory?', 'It will disappear for both of you.', [
@@ -449,6 +451,19 @@ export default function Memories() {
                     {shortDate(m.happened_on)}
                     {m.place ? ` · ${m.place}` : ''} · {m.created_by === userId ? 'by you' : `by ${partner.name}`}
                   </T>
+                  {m.created_by === userId && (
+                    <Pressable
+                      onPress={() => editMemory(m.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit memory: ${m.caption}`}
+                      hitSlop={6}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.surface2, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
+                      <Glyph name="edit" color={c.muted} size={15} />
+                      <T variant="small" muted style={{ fontWeight: '700' }}>
+                        Edit
+                      </T>
+                    </Pressable>
+                  )}
                   <Pressable
                     onPress={() => toggleLove(m)}
                     accessibilityRole="button"
@@ -497,6 +512,7 @@ export default function Memories() {
           setFocusId(p.memoryId ?? null);
           setMode('timeline');
         }}
+        onEditMemory={(p) => p.memoryId && editMemory(p.memoryId)}
         onDelete={(p) => p.memoryId && deleteMemoryNow(p.memoryId)}
       />
     </View>
@@ -587,6 +603,7 @@ export default function Memories() {
               onOpenPhoto={openMemoryPhoto}
               onToggleLove={toggleLove}
               onLongPressPage={confirmDelete}
+              onEdit={(m) => editMemory(m.id)}
               onComment={(m) => {
                 setCommentError('');
                 setCommenting(m);

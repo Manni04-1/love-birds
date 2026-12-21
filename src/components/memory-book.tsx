@@ -36,6 +36,8 @@ type Props = {
   onOpenPhoto: (m: Memory) => void;
   onToggleLove: (m: Memory) => void;
   onLongPressPage: (m: Memory) => void;
+  /** Opens a memory you added, to correct it. */
+  onEdit: (m: Memory) => void;
   onComment: (m: Memory) => void;
   onDeleteComment: (c: MemoryComment) => void;
   onAdd: () => void;
@@ -58,6 +60,15 @@ export function MemoryBook(props: Props) {
     { kind: 'end', key: 'end' },
   ];
   const [index, setIndex] = useState(0);
+  // Changing a memory's date moves its page, so the book follows the memory you're reading
+  // instead of showing whichever one took its place.
+  const order = pages.map((p) => p.key).join();
+  const [seenOrder, setSeenOrder] = useState(order);
+  if (order !== seenOrder) {
+    setSeenOrder(order);
+    const moved = pages.findIndex((p) => p.kind === 'memory' && p.key === seenOrder.split(',')[index]);
+    if (moved >= 0 && moved !== index) setIndex(moved);
+  }
   const at = Math.min(index, pages.length - 1);
   // Which page is lifting: the current one (turning forward) or the one before (turning back).
   const [turning, setTurning] = useState<'next' | 'prev' | null>(null);
@@ -375,7 +386,7 @@ function Tape({ color, side }: { color: string; side: 'left' | 'right' }) {
   );
 }
 
-function MemoryPage({ memory: m, number, userId, partnerName, comments, commentsReady, onOpenPhoto, onToggleLove, onLongPressPage, onComment, onDeleteComment, myName }: PageProps & { memory: Memory; number: number }) {
+function MemoryPage({ memory: m, number, userId, partnerName, comments, commentsReady, onOpenPhoto, onToggleLove, onLongPressPage, onEdit, onComment, onDeleteComment, myName }: PageProps & { memory: Memory; number: number }) {
   const c = useColors();
   const tilt = number % 2 ? '-2.2deg' : '1.8deg';
   const tape = PAPER.tape[number % PAPER.tape.length];
@@ -445,6 +456,19 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
             <Hand size={15} color={PAPER.muted}>
               {by}
             </Hand>
+            {m.created_by === userId ? (
+              <Pressable
+                onPress={() => onEdit(m)}
+                accessibilityRole="button"
+                accessibilityLabel="Edit this memory"
+                hitSlop={8}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 4, paddingVertical: 6, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
+                <Glyph name="edit" color={PAPER.ink} size={15} />
+                <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
+                  Edit
+                </T>
+              </Pressable>
+            ) : null}
           </View>
           <Pressable
             onPress={() => onToggleLove(m)}
