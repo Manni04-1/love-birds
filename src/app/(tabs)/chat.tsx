@@ -38,6 +38,7 @@ import { whileAway } from '@/lib/lock';
 import { setVibe, songKey, songLink, useSongs, withoutLink, type Song, type SongInfo } from '@/lib/music';
 import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
 import { MAX_PHOTOS, pickPhotos, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
+import { pinnedAt, pinsOf, withPin } from '@/lib/pins';
 import { REACTIONS, useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -78,9 +79,6 @@ const snippet = (m: Message | undefined, me: string | undefined) => {
  */
 type Outgoing = { id: string; row: Record<string, unknown>; plain: Record<string, unknown> | null; at: string; state: 'sending' | 'failed' };
 const outboxKey = (userId: string) => `chat-outbox:${userId}`;
-
-/** Pinned messages, the newest pin first. */
-const sortPins = (list: Message[]) => [...list].sort((a, b) => (b.pinned_at ?? '').localeCompare(a.pinned_at ?? ''));
 
 /** A photo of the day you're answering in chat. */
 type PhotoQuote = { path: string; day: string };
@@ -366,6 +364,34 @@ function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'e
   );
 }
 
+/** One person's pins at the top of the chat. Tapping shows the message, then moves on to that person's next pin. */
+function PinStrip({ title, pins, at, me, tint, onPress }: { title: string; pins: Message[]; at: number; me: string | undefined; tint: string; onPress: () => void }) {
+  const m = pins[at % pins.length];
+  const heading = pins.length > 1 ? `${title} · ${(at % pins.length) + 1}/${pins.length}` : title;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}${pins.length > 1 ? `, ${(at % pins.length) + 1} of ${pins.length}` : ''}: ${snippet(m, me)}`}
+      accessibilityHint={pins.length > 1 ? 'Shows this message. Tap again for the next pin.' : 'Shows this message'}
+      style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, opacity: pressed ? 0.75 : 1 })}>
+      <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: tint }} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Row gap={4}>
+          <Glyph name="pin" color={tint} size={14} />
+          <T variant="fine" numberOfLines={1} color={tint} style={{ fontWeight: '700', flexShrink: 1 }}>
+            {heading}
+          </T>
+        </Row>
+        <T variant="small" numberOfLines={1}>
+          {snippet(m, me)}
+        </T>
+      </View>
+      {m.image_path && showable(m, me) ? <Photo path={m.image_path} label="The pinned photo" style={{ width: 34, height: 34, borderRadius: 6 }} /> : null}
+    </Pressable>
+  );
+}
+
 export default function Chat() {
   const c = useColors();
   // A photo in the chat is about two thirds of the screen wide, like other messaging apps.
@@ -398,9 +424,9 @@ export default function Chat() {
   const [error, setError] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [photoQuote, setPhotoQuote] = useState<PhotoQuote | null>(null);
+  // Messages either of you pinned, and which of each person's pins shows at the top.
   const [pins, setPins] = useState<Message[]>([]);
-  // Which pin the banner shows. Tapping it shows that message, then moves on to the next pin.
-  const [pinAt, setPinAt] = useState(0);
+  const [pinAt, setPinAt] = useState({ mine: 0, theirs: 0 });
   const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; talk?: string; listen?: string }>();
   const music = useSongs(coupleId, userId);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -593,7 +619,7 @@ export default function Chat() {
       supabase.from('messages').select('*').eq('couple_id', coupleId).order('created_at', { ascending: false }).limit(NEWEST),
       supabase.from('message_reactions').select('message_id, user_id, emoji, updated_at').eq('couple_id', coupleId).not('emoji', 'is', null),
       supabase.rpc('get_letters'),
-      supabase.from('messages').select('*').eq('couple_id', coupleId).not('pinned_at', 'is', null).order('pinned_at', { ascending: false }).limit(20),
+      supabase.from('messages').select('*').eq('couple_id', coupleId).not('pinned_at', 'is', null).order('pinned_at', { ascending: false }).limit(200),
     ]);
     if (msgs.error) {
       setLoadFailed(true);
@@ -663,7 +689,7 @@ export default function Chat() {
       setMessages((prev) => sortMessages(prev.some((x) => x.id === m.id) ? prev.map((x) => (x.id === m.id ? m : x)) : [m, ...prev]));
       setPins((prev) => {
         const rest = prev.filter((x) => x.id !== m.id);
-        return m.pinned_at && !m.unsent_at ? sortPins([m, ...rest]) : rest.length === prev.length ? prev : rest;
+        return m.pinned_at && !m.unsent_at ? [m, ...rest] : rest.length === prev.length ? prev : rest;
       });
     };
     const channel = supabase
@@ -814,6 +840,14 @@ export default function Chat() {
 
   if (!ctx) return null;
   const { partner, couple, profile } = ctx;
+  const myPins = pinsOf(pins, userId);
+  const theirPins = pinsOf(pins, partner.id);
+  /** Whose pin is on a message (or an album), for the small line under it. */
+  const pinNote = (list: Message[]) => {
+    const mine = list.some((x) => pinnedAt(x, userId));
+    const theirs = list.some((x) => pinnedAt(x, partner.id));
+    return mine && theirs ? '📌 Both' : mine ? '📌 You' : theirs ? `📌 ${partner.name}` : null;
+  };
 
   /** What a new message answers: a message, or a photo of the day. */
   const answers = () => ({ reply_to: replyTo?.id ?? null, ...(photoQuote ? { quote_photo: photoQuote.path, quote_day: photoQuote.day } : {}) });
@@ -1234,11 +1268,14 @@ export default function Chat() {
 
   async function pin(m: Message, on: boolean) {
     setMenu(null);
-    const at = on ? new Date().toISOString() : null;
-    const next = { ...m, pinned_at: at, pinned_by: on ? (userId ?? null) : null };
+    if (!userId) return;
+    const next = withPin(m, userId, on);
     setMessages((prev) => prev.map((x) => (x.id === m.id ? next : x)));
-    setPins((prev) => (on ? sortPins([next, ...prev.filter((x) => x.id !== m.id)]) : prev.filter((x) => x.id !== m.id)));
-    setPinAt(0);
+    setPins((prev) => {
+      const rest = prev.filter((x) => x.id !== m.id);
+      return next.pinned_at ? [next, ...rest] : rest;
+    });
+    setPinAt((prev) => ({ ...prev, mine: 0 }));
     const { error: err } = await supabase.rpc('pin_message', { p_id: m.id, p_pin: on });
     if (err) {
       setError(friendlyError(err));
@@ -1246,11 +1283,11 @@ export default function Chat() {
     }
   }
 
-  /** Tapping the pinned banner shows that message, then moves to the next pin. */
-  function openPin() {
-    const p = pins[pinAt % pins.length];
+  /** Tapping someone's pins shows the message, then moves to their next pin. */
+  function openPin(whose: 'mine' | 'theirs', list: Message[]) {
+    const p = list[pinAt[whose] % list.length];
     if (!p) return;
-    setPinAt((n) => (n + 1) % Math.max(pins.length, 1));
+    setPinAt((prev) => ({ ...prev, [whose]: (prev[whose] + 1) % list.length }));
     reveal(p);
   }
 
@@ -1424,37 +1461,12 @@ export default function Chat() {
         </Pressable>
       )}
       <ChatIou />
-      {pins.length > 0 && (
-        <Pressable
-          onPress={openPin}
-          accessibilityRole="button"
-          accessibilityLabel={`Pinned: ${say(pins[pinAt % pins.length])}`}
-          accessibilityHint={pins.length > 1 ? 'Shows this message. Tap again for the next pin.' : 'Shows this message'}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.sm,
-            paddingHorizontal: space.lg,
-            paddingVertical: space.sm,
-            borderBottomWidth: 1,
-            borderBottomColor: c.line,
-            backgroundColor: c.surface,
-            opacity: pressed ? 0.75 : 1,
-          })}>
-          <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: c.accent }} />
-          <Glyph name="pin" color={c.accent} size={16} />
-          <View style={{ flex: 1 }}>
-            <T variant="fine" accent style={{ fontWeight: '700' }}>
-              {pins.length > 1 ? `Pinned · ${(pinAt % pins.length) + 1} of ${pins.length}` : 'Pinned'}
-            </T>
-            <T variant="small" numberOfLines={1}>
-              {say(pins[pinAt % pins.length])}
-            </T>
-          </View>
-          {pins[pinAt % pins.length]?.image_path && showable(pins[pinAt % pins.length], userId) ? (
-            <Photo path={pins[pinAt % pins.length].image_path!} label="The pinned photo" style={{ width: 34, height: 34, borderRadius: 6 }} />
-          ) : null}
-        </Pressable>
+      {(myPins.length > 0 || theirPins.length > 0) && (
+        <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line, backgroundColor: c.surface }}>
+          {myPins.length > 0 && <PinStrip title="Your pins" pins={myPins} at={pinAt.mine} me={userId} tint={c.accent} onPress={() => openPin('mine', myPins)} />}
+          {myPins.length > 0 && theirPins.length > 0 && <View style={{ width: 1, backgroundColor: c.line }} />}
+          {theirPins.length > 0 && <PinStrip title={`${partner.name}'s pins`} pins={theirPins} at={pinAt.theirs} me={userId} tint={c.muted} onPress={() => openPin('theirs', theirPins)} />}
+        </View>
       )}
       {lookBack && (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginTop: space.sm, borderRadius: radius.md, backgroundColor: c.accentSoft }}>
@@ -1827,7 +1839,7 @@ export default function Chat() {
                           const notes = [
                             pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : single ? null : clock,
                             members.some((x) => x.edited_at) && !unsent ? 'edited' : null,
-                            members.some((x) => x.pinned_at) && !unsent ? '📌' : null,
+                            pinNote(members),
                             isEffect(m.effect) && !unsent ? effectEmoji(m.effect) : null,
                             m.spicy && mine && !unsent ? spicyStatus(m, partner.name) : null,
                             m.secret && !m.spicy && mine && !unsent ? (m.revealed_at ? '🙈 Scratched' : '🙈 Not scratched yet') : null,
@@ -2126,7 +2138,7 @@ export default function Chat() {
             </Row>
             <View>
               <MenuRow icon="reply" label="Reply" onPress={() => startReply(menu)} />
-              {!waiting(menu) ? <MenuRow icon="pin" label={menu.pinned_at ? 'Unpin' : 'Pin to the top'} onPress={() => pin(menu, !menu.pinned_at)} /> : null}
+              {!waiting(menu) ? <MenuRow icon="pin" label={pinnedAt(menu, userId) ? 'Unpin' : 'Pin to the top'} onPress={() => pin(menu, !pinnedAt(menu, userId))} /> : null}
               {!waiting(menu) ? (
                 <MenuRow
                   icon="bell"
