@@ -1,10 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Modal, ScrollView, Text, useColorScheme, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native';
 
 import { RoundButton, SwipeDeck } from '@/components/swipe-deck';
 import { Button, Chip, Empty, ErrorText, Glyph, Row, T } from '@/components/ui';
 import { CATEGORIES, categoryInfo, costLabel, type IdeaCategory } from '@/content/ideas';
+import { useDesk } from '@/lib/desk';
 import { hashRank } from '@/lib/games';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -72,8 +73,43 @@ export function IdeaCard({ idea, partnerId, partnerName, compact }: { idea: Date
   );
 }
 
+/** Beside the cards on a wide computer window: the ideas you both liked, ready to plan. */
+function MatchList({ ideas, partnerName }: { ideas: { idea: DateIdea; planned: boolean }[]; partnerName: string }) {
+  const c = useColors();
+  return (
+    <ScrollView style={{ flexGrow: 0, width: 340 }} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>
+      <T variant="heading">You both liked</T>
+      {ideas.length ? (
+        ideas.map(({ idea, planned }) => (
+          <View key={idea.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface }}>
+            <T style={{ fontSize: 22, lineHeight: 28 }}>{categoryInfo(idea.category).emoji}</T>
+            <T variant="small" style={{ flex: 1, fontWeight: '700' }}>
+              {idea.title}
+            </T>
+            {planned ? (
+              <T variant="fine">Planned</T>
+            ) : (
+              <Pressable onPress={() => planIdea(idea, true)} accessibilityRole="button" accessibilityLabel={`Plan ${idea.title}`} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: c.accentSoft }}>
+                <T variant="small" accent style={{ fontWeight: '700' }}>
+                  Plan it
+                </T>
+              </Pressable>
+            )}
+          </View>
+        ))
+      ) : (
+        <Empty>When you and {partnerName} like the same idea, it lands here.</Empty>
+      )}
+      <T variant="fine" style={{ marginTop: space.sm }}>
+        The left and right arrow keys pass and like too.
+      </T>
+    </ScrollView>
+  );
+}
+
 export function DateIdeasPanel() {
   const c = useColors();
+  const { wide } = useDesk();
   const ctx = useCouple();
   const userId = ctx?.userId;
   const coupleId = ctx?.couple.id;
@@ -196,64 +232,72 @@ export function DateIdeasPanel() {
 
   return (
     <View style={{ flex: 1, gap: space.md }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.sm, paddingHorizontal: wide ? space.xl : space.lg }}>
         {filters.map((f) => (
           <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => setFilter(f.key)} />
         ))}
       </ScrollView>
 
-      <View style={{ flex: 1, paddingHorizontal: space.lg, gap: space.md }}>
-        <ErrorText>{error}</ErrorText>
-        {!loaded ? (
-          <View style={{ flex: 1 }} />
-        ) : deck.length ? (
-          <SwipeDeck
-            items={deck}
-            onSwipe={swipe}
-            renderCard={(idea) => <IdeaCard idea={idea} partnerId={partner.id} partnerName={partner.name} />}
-            footer={
-              <RoundButton label="Surprise me" onPress={surpriseMe} size={52}>
-                <Glyph name="shuffle" color={c.accent} size={22} />
-              </RoundButton>
-            }
-          />
-        ) : (
-          <View style={{ flex: 1, justifyContent: 'center', gap: space.md }}>
-            {filter === 'all' ? (
-              <>
-                <Empty>
-                  {ideas.length
-                    ? `You've been through every idea. When ${partner.name} likes the same ones, they show up in your matches.`
-                    : 'No ideas yet.'}
-                </Empty>
-                {ideas.length > 0 && <Button title="See the ones I passed on" variant="outline" onPress={seePassedAgain} loading={resetting} />}
-                <Button title="Surprise me" variant="ghost" onPress={surpriseMe} />
-              </>
-            ) : (
-              <>
-                <Empty>No more ideas here. Try another filter.</Empty>
-                <Button title="Show all ideas" variant="outline" onPress={() => setFilter('all')} />
-              </>
-            )}
-          </View>
-        )}
+      <View style={wide ? { flex: 1, flexDirection: 'row', paddingHorizontal: space.xl, gap: space.xl } : { flex: 1 }}>
+        <View style={{ flex: 1, gap: space.md, ...(wide ? { maxWidth: 620, marginHorizontal: 'auto' } : { paddingHorizontal: space.lg }) }}>
+          <ErrorText>{error}</ErrorText>
+          {!loaded ? (
+            <View style={{ flex: 1 }} />
+          ) : deck.length ? (
+            <SwipeDeck
+              items={deck}
+              onSwipe={swipe}
+              renderCard={(idea) => <IdeaCard idea={idea} partnerId={partner.id} partnerName={partner.name} />}
+              footer={
+                <RoundButton label="Surprise me" onPress={surpriseMe} size={52}>
+                  <Glyph name="shuffle" color={c.accent} size={22} />
+                </RoundButton>
+              }
+            />
+          ) : (
+            <View style={{ flex: 1, justifyContent: 'center', gap: space.md }}>
+              {filter === 'all' ? (
+                <>
+                  <Empty>
+                    {ideas.length
+                      ? `You've been through every idea. When ${partner.name} likes the same ones, they show up in your matches.`
+                      : 'No ideas yet.'}
+                  </Empty>
+                  {ideas.length > 0 && <Button title="See the ones I passed on" variant="outline" onPress={seePassedAgain} loading={resetting} />}
+                  <Button title="Surprise me" variant="ghost" onPress={surpriseMe} />
+                </>
+              ) : (
+                <>
+                  <Empty>No more ideas here. Try another filter.</Empty>
+                  <Button title="Show all ideas" variant="outline" onPress={() => setFilter('all')} />
+                </>
+              )}
+            </View>
+          )}
 
-        <Row gap={space.sm}>
-          <Button
-            style={{ flex: 1, paddingHorizontal: space.md }}
-            variant="outline"
-            title={openMatches.length ? `Matches · ${openMatches.length}` : 'Matches'}
-            onPress={() => router.push('/matches')}
-            icon={<Glyph name="heart" color={c.accent} size={18} />}
+          <Row gap={space.sm}>
+            <Button
+              style={{ flex: 1, paddingHorizontal: space.md }}
+              variant="outline"
+              title={openMatches.length ? `Matches · ${openMatches.length}` : 'Matches'}
+              onPress={() => router.push('/matches')}
+              icon={<Glyph name="heart" color={c.accent} size={18} />}
+            />
+            <Button
+              style={{ flex: 1, paddingHorizontal: space.md }}
+              variant="outline"
+              title="Add your own"
+              onPress={() => router.push('/new-idea')}
+              icon={<Glyph name="plus" color={c.accent} size={18} />}
+            />
+          </Row>
+        </View>
+        {wide && (
+          <MatchList
+            ideas={openMatches.map((m) => ({ idea: ideaById.get(m.idea_id), planned: !!m.event_id })).filter((m): m is { idea: DateIdea; planned: boolean } => !!m.idea)}
+            partnerName={partner.name}
           />
-          <Button
-            style={{ flex: 1, paddingHorizontal: space.md }}
-            variant="outline"
-            title="Add your own"
-            onPress={() => router.push('/new-idea')}
-            icon={<Glyph name="plus" color={c.accent} size={18} />}
-          />
-        </Row>
+        )}
       </View>
 
       <Modal visible={!!matched} transparent animationType="fade" onRequestClose={() => setMatched(null)}>

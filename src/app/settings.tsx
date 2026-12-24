@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useUpdates } from 'expo-updates';
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Switch, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,12 +12,13 @@ import { PinSetup, useAppLock, type PinTask } from '@/components/app-lock';
 import { ProblemReports } from '@/components/problem-reports';
 import { Hero, heroInk } from '@/components/hero';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
-import { Avatar, Button, Chip, DateField, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
+import { Avatar, Button, Chip, DateField, ErrorText, Field, Glyph, IconButton, Row, T, type GlyphName } from '@/components/ui';
 import { IouSettings } from '@/components/iou';
 import { Alert } from '@/lib/alert';
 import { today } from '@/lib/dates';
 import { sharedHeat } from '@/lib/games';
 import { chimeFor, chimeInfo, type ChimeKey } from '@/lib/chimes';
+import { useDesk } from '@/lib/desk';
 import { deviceWord, onComputer, switchKnob } from '@/lib/device';
 import { biometricsAvailable, setBiometrics, setLockAfter, type LockAfter } from '@/lib/lock';
 import {
@@ -31,6 +32,7 @@ import {
   type NotificationStatus,
   type QuestionReminder,
 } from '@/lib/notifications';
+import { popUpsOn, setPopUps } from '@/lib/pop-ups';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import type { BubbleStyle } from '@/lib/types';
@@ -46,8 +48,35 @@ const WIDGET_CHOICES: { name: WidgetName; label: string; size: string; badge: st
   { name: 'ThinkingOfYou', label: 'Thinking of you', size: '2 × 1', badge: '💭', blurb: (p) => `One tap tells ${p} you're thinking of them` },
 ];
 
+/** On a computer, Settings is split into parts with a menu beside them. These are the groups in each. */
+const PARTS: { title: string; icon: GlyphName; groups: string[] }[] = [
+  { title: 'You two', icon: 'heart', groups: ['You two', 'Your animal'] },
+  { title: 'Look', icon: 'sparkles', groups: ['Theme', 'Font', 'Your chat bubble'] },
+  { title: 'Games and dailies', icon: 'smile', groups: ['After dark', 'IOUs for missed dailies'] },
+  { title: 'Notifications', icon: 'bell', groups: ['Notifications'] },
+  { title: 'Lock and privacy', icon: 'lock', groups: ['App lock', 'Privacy'] },
+  { title: 'Backup', icon: 'download', groups: ['Backup'] },
+  { title: 'Keyboard shortcuts', icon: 'keyboard', groups: ['Keyboard shortcuts'] },
+  { title: 'App and account', icon: 'settings', groups: ['App', 'Problem reports', 'Account'] },
+];
+
+/** The groups on show, or null for all of them, as on a phone. */
+const ShownGroups = createContext<string[] | null>(null);
+
+const SHORTCUTS: [keys: string, does: string][] = [
+  ['Alt + 1 to 5', 'Home, Calendar, Chat, Together, Memories'],
+  ['Ctrl + K', 'Search the chat'],
+  ['Esc', 'Close what\'s open, or go back'],
+  ['Enter', 'Send a message'],
+  ['Shift + Enter', 'Start a new line'],
+  ['Ctrl + V', 'Add a copied photo to your message'],
+  ['← and →', 'Turn pages in the memory book, move through photos, pass or like a date idea'],
+];
+
 function Group({ label, children }: { label: string; children: ReactNode }) {
   const c = useColors();
+  const only = useContext(ShownGroups);
+  if (only && !only.includes(label)) return null;
   return (
     <View style={{ gap: space.sm }}>
       <T variant="eyebrow" muted style={{ marginLeft: 4 }}>
@@ -163,6 +192,9 @@ const STATUS_TEXT: Record<NotificationStatus, string> = {
 
 export default function Settings() {
   const c = useColors();
+  const { wide } = useDesk();
+  const [part, setPart] = useState(PARTS[0].title);
+  const [popUps, setPopUpsShown] = useState(popUpsOn);
   const ctx = useCouple();
   const [name, setName] = useState(ctx?.profile.name ?? '');
   const [saving, setSaving] = useState(false);
@@ -364,374 +396,433 @@ export default function Settings() {
           Settings
         </T>
       </Row>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
-        <Group label="You two">
-          <Field label="Your name" value={name} onChangeText={(t) => { setName(t); setSaved(''); }} maxLength={60} />
-          {name.trim() !== profile.name && <Button title="Save name" onPress={saveName} loading={saving} />}
-          <Row style={{ justifyContent: 'space-between' }}>
-            <T muted>Partner</T>
-            <T variant="strong">{partner.real_name ?? partner.name}</T>
-          </Row>
-          <Field
-            label={`What you call ${partner.real_name ?? partner.name} (optional)`}
-            placeholder="Babe, Mpenzi, Sweetie…"
-            value={nickname}
-            onChangeText={(t) => {
-              setNickname(t);
-              setSaved('');
-            }}
-            maxLength={30}
-          />
-          {nickname.trim() !== (profile.partner_nickname ?? '') && (
-            <Button
-              title={nickname.trim() ? 'Save pet name' : 'Use their name again'}
-              onPress={() => saveProfile({ partner_nickname: nickname.trim() || null }, nickname.trim() ? `${partner.real_name ?? partner.name} now shows as ${nickname.trim()}` : 'Pet name removed')}
-            />
-          )}
-          <T variant="fine">Only changes what you see, and the name on notifications from them.</T>
-          <Row style={{ alignItems: 'flex-start' }}>
-            <DateField label="Together since" value={couple.together_since} onChange={saveSince} maximumDate={today()} />
-          </Row>
-          <Row style={{ alignItems: 'flex-start' }}>
-            <DateField label="Your birthday" value={profile.birthday ?? null} onChange={(v) => v && saveProfile({ birthday: v }, 'Birthday saved')} maximumDate={today()} placeholder="Add it" />
-          </Row>
-          <T variant="fine">Birthdays and anniversaries show on the calendar.</T>
-          {saved ? <T variant="small" accent>{saved}</T> : null}
-          <ErrorText>{error}</ErrorText>
-        </Group>
-
-        <Group label="Theme">
-          <T variant="small" muted>
-            Changes the colours and the moving picture on Home. Just for you: {partner.name} picks their own. Each theme has a light and a dark look that follows your {deviceWord}.
-          </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-            {THEMES.map((t) => (
-              <ThemeChoice key={t.name} {...t} selected={theme === t.name} onPress={() => chooseTheme(t.name)} />
-            ))}
-          </View>
-          <ErrorText>{themeError}</ErrorText>
-        </Group>
-
-        <Group label="Your animal">
-          <Row>
-            <Avatar name={profile.name} size={56} />
-            <T variant="small" muted style={{ flex: 1 }}>
-              Pick an animal to stand for you in your circle, all around the app. {partner.name} picks their own.
-            </T>
-          </Row>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {ANIMALS.map((a) => {
-              const on = profile.animal === a.key;
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        {wide && (
+          <View role="navigation" aria-label="Settings" style={{ width: 252, paddingLeft: space.lg, paddingTop: space.lg, gap: 4 }}>
+            {PARTS.map((p) => {
+              const on = p.title === part;
               return (
                 <Pressable
-                  key={a.key}
-                  onPress={() => saveProfile({ animal: on ? null : a.key })}
-                  accessibilityRole="radio"
+                  key={p.title}
+                  onPress={() => setPart(p.title)}
+                  accessibilityRole="tab"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={a.label}
-                  style={{ width: 52, height: 52, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: on ? c.accent : 'transparent', backgroundColor: on ? c.accentSoft : c.surface }}>
-                  <T style={{ fontSize: 28, lineHeight: 34 }}>{a.emoji}</T>
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44, paddingHorizontal: space.md, borderRadius: radius.md, backgroundColor: on ? c.accentSoft : 'transparent' }}>
+                  <Glyph name={p.icon} color={on ? c.accent : c.muted} />
+                  <T variant="strong" color={on ? c.accent : c.ink} style={{ flex: 1 }}>
+                    {p.title}
+                  </T>
                 </Pressable>
               );
             })}
           </View>
-          {profile.animal ? <Button title="Use my initial instead" variant="ghost" onPress={() => saveProfile({ animal: null })} /> : null}
-        </Group>
-
-        <Group label="Font">
-          <T variant="small" muted>
-            Just for you, like your theme.
-          </T>
-          <Row gap={space.sm} style={{ alignItems: 'stretch', flexWrap: 'wrap' }}>
-            {FONTS.map((f) => (
-              <FontChoice key={f.name} {...f} selected={font === f.name} onPress={() => saveProfile({ font: f.name })} />
-            ))}
-          </Row>
-        </Group>
-
-        <Group label="Your chat bubble">
-          <T variant="small" muted>
-            Your messages show in this style on both phones. {partner.name} picks their own.
-          </T>
-          <Row gap={space.sm} style={{ alignItems: 'stretch', flexWrap: 'wrap' }}>
-            {LOOKS.map((l) => (
-              <BubbleChoice key={l.look} {...l} selected={profile.bubble === l.look} onPress={() => chooseBubble(l.look)} />
-            ))}
-          </Row>
-        </Group>
-
-        <Group label="After dark">
-          <T variant="small" muted>
-            Flirty and erotic questions for your games. A deck appears only when you&apos;ve both switched it on, and the app only shows what&apos;s on for
-            you both.
-          </T>
-          {HEATS.map((h) => {
-            const selected = (profile.heat ?? 0) === h.heat;
-            return (
-              <Pressable
-                key={h.heat}
-                onPress={() => chooseHeat(h.heat)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 4 }}>
-                <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: selected ? c.accent : c.line, alignItems: 'center', justifyContent: 'center' }}>
-                  {selected && <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: c.accent }} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <T variant="strong">{h.label}</T>
-                  <T variant="small" muted>
-                    {h.note}
-                  </T>
-                </View>
-              </Pressable>
-            );
-          })}
-          <T variant="small" accent style={{ fontWeight: '700' }}>
-            {SHARED_TEXT[sharedHeat(profile, partner)]}
-          </T>
-        </Group>
-
-        <Group label="IOUs for missed dailies">
-          <IouSettings />
-        </Group>
-
-        {onComputer ? (
-          <Group label="Notifications">
-            <T variant="small">Notifications and reminders arrive on your phone. On this computer, the window&apos;s title shows how many messages are waiting.</T>
-          </Group>
-        ) : (
-          <Group label="Notifications">
-            <T variant="small">{notif ? STATUS_TEXT[notif] : 'Checking…'}</T>
-            {notif === 'on' && <Button title="Send me a test" variant="outline" onPress={sendTest} />}
-            {(notif === 'off' || notif === 'blocked') && (
-              <Button title={notif === 'blocked' ? 'Open phone settings' : 'Turn on notifications'} onPress={turnOnNotifications} />
-            )}
-            {notifNote ? <T variant="small" muted>{notifNote}</T> : null}
-            {Platform.OS !== 'ios' && (
+        )}
+        <ShownGroups.Provider value={wide ? (PARTS.find((p) => p.title === part)?.groups ?? null) : null}>
+          <ScrollView key={wide ? part : 'all'} style={{ flex: 1 }} contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
+            <Group label="You two">
+              <Field label="Your name" value={name} onChangeText={(t) => { setName(t); setSaved(''); }} maxLength={60} />
+              {name.trim() !== profile.name && <Button title="Save name" onPress={saveName} loading={saving} />}
               <Row style={{ justifyContent: 'space-between' }}>
-                <View style={{ flex: 1 }}>
-                  <T variant="strong">Chime</T>
-                  <T variant="small" muted>
-                    {chimeInfo(chimeFor(profile.chime)).label}. You each pick the one your own phone plays.
-                  </T>
-                </View>
-                <Button title="Change" variant="outline" onPress={() => setChoosingChime(true)} />
+                <T muted>Partner</T>
+                <T variant="strong">{partner.real_name ?? partner.name}</T>
               </Row>
-            )}
-            <Row style={{ justifyContent: 'space-between' }}>
-              <View style={{ flex: 1 }}>
-                <T variant="strong">Evening reminder</T>
-                <T variant="small" muted>
-                  8 PM, for your rose, thorn and bud and your photo of the day. Skipped once you&apos;ve checked in.
-                </T>
-              </View>
-              <Switch
-                value={evening}
-                onValueChange={toggleEvening}
-                trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface} {...switchKnob(c.surface)}
-                accessibilityLabel="Evening reminder"
+              <Field
+                label={`What you call ${partner.real_name ?? partner.name} (optional)`}
+                placeholder="Babe, Mpenzi, Sweetie…"
+                value={nickname}
+                onChangeText={(t) => {
+                  setNickname(t);
+                  setSaved('');
+                }}
+                maxLength={30}
               />
-            </Row>
-            <View style={{ gap: space.sm }}>
-              <View>
-                <T variant="strong">Daily question reminder</T>
-                <T variant="small" muted>
-                  A nudge with the day&apos;s question in it. Skipped once you&apos;ve answered.
-                </T>
+              {nickname.trim() !== (profile.partner_nickname ?? '') && (
+                <Button
+                  title={nickname.trim() ? 'Save pet name' : 'Use their name again'}
+                  onPress={() => saveProfile({ partner_nickname: nickname.trim() || null }, nickname.trim() ? `${partner.real_name ?? partner.name} now shows as ${nickname.trim()}` : 'Pet name removed')}
+                />
+              )}
+              <T variant="fine">Only changes what you see, and the name on notifications from them.</T>
+              <Row style={{ alignItems: 'flex-start' }}>
+                <DateField label="Together since" value={couple.together_since} onChange={saveSince} maximumDate={today()} />
+              </Row>
+              <Row style={{ alignItems: 'flex-start' }}>
+                <DateField label="Your birthday" value={profile.birthday ?? null} onChange={(v) => v && saveProfile({ birthday: v }, 'Birthday saved')} maximumDate={today()} placeholder="Add it" />
+              </Row>
+              <T variant="fine">Birthdays and anniversaries show on the calendar.</T>
+              {saved ? <T variant="small" accent>{saved}</T> : null}
+              <ErrorText>{error}</ErrorText>
+            </Group>
+
+            <Group label="Theme">
+              <T variant="small" muted>
+                Changes the colours and the moving picture on Home. Just for you: {partner.name} picks their own. Each theme has a light and a dark look that follows your {deviceWord}.
+              </T>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
+                {THEMES.map((t) => (
+                  <ThemeChoice key={t.name} {...t} selected={theme === t.name} onPress={() => chooseTheme(t.name)} />
+                ))}
               </View>
-              <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
-                {QUESTION_TIMES.map((o) => {
-                  const on = questionAt === o.value;
+              <ErrorText>{themeError}</ErrorText>
+            </Group>
+
+            <Group label="Your animal">
+              <Row>
+                <Avatar name={profile.name} size={56} />
+                <T variant="small" muted style={{ flex: 1 }}>
+                  Pick an animal to stand for you in your circle, all around the app. {partner.name} picks their own.
+                </T>
+              </Row>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {ANIMALS.map((a) => {
+                  const on = profile.animal === a.key;
                   return (
                     <Pressable
-                      key={o.value}
-                      onPress={() => {
-                        setQuestionAt(o.value);
-                        setQuestionReminder(o.value);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Daily question reminder: ${o.label}`}
+                      key={a.key}
+                      onPress={() => saveProfile({ animal: on ? null : a.key })}
+                      accessibilityRole="radio"
                       accessibilityState={{ selected: on }}
-                      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1.5, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : 'transparent' }}>
-                      <T variant="small" color={on ? c.accent : c.ink} style={{ fontWeight: '700' }}>
-                        {o.label}
-                      </T>
+                      accessibilityLabel={a.label}
+                      style={{ width: 52, height: 52, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: on ? c.accent : 'transparent', backgroundColor: on ? c.accentSoft : c.surface }}>
+                      <T style={{ fontSize: 28, lineHeight: 34 }}>{a.emoji}</T>
                     </Pressable>
                   );
                 })}
-              </Row>
-            </View>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <View style={{ flex: 1 }}>
-                <T variant="strong">Private notifications</T>
-                <T variant="small" muted>
-                  Notifications say “New message” instead of showing what {partner.name} wrote in the chat or a letter, so no one else can read it on your lock screen.
-                </T>
               </View>
-              <Switch
-                value={privateOn}
-                onValueChange={(on) => {
-                  setPrivateOn(on);
-                  saveProfile({ private_notifications: on });
-                }}
-                trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface} {...switchKnob(c.surface)}
-                accessibilityLabel="Private notifications"
-              />
-            </Row>
-          </Group>
-        )}
+              {profile.animal ? <Button title="Use my initial instead" variant="ghost" onPress={() => saveProfile({ animal: null })} /> : null}
+            </Group>
 
-        {Platform.OS === 'android' && (
-          <Group label="Home-screen widgets">
-            <T variant="small" muted>
-              See each other from your home screen. Widgets update every half hour and each time you leave the app.
-            </T>
-            {WIDGET_CHOICES.map((w) => (
-              <Row key={w.name}>
-                <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ fontSize: 22 }}>{w.badge}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <T variant="strong">
-                    {w.label}{' '}
-                    <T variant="small" muted>
-                      {w.size}
-                    </T>
-                  </T>
-                  <T variant="small" muted>
-                    {w.blurb(partner.name)}
-                  </T>
-                </View>
-                <Button title="Add" variant="outline" onPress={() => addWidget(w.name)} />
-              </Row>
-            ))}
-            {widgetNote ? <T variant="small">{widgetNote}</T> : null}
-            {privateOn ? (
+            <Group label="Font">
               <T variant="small" muted>
-                Private notifications are on, so widgets leave out plan names and the word {partner.name} picks for their mood.
+                Just for you, like your theme.
               </T>
-            ) : null}
-          </Group>
-        )}
-
-        <Group label="App lock">
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View style={{ flex: 1 }}>
-              <T variant="strong">Lock Love Birds</T>
-              <T variant="small" muted>
-                Ask for a PIN when the app opens, so no one else can read your chats on this {deviceWord}.
-              </T>
-            </View>
-            <Switch
-              value={lock.on}
-              onValueChange={(on) => setPinTask(on ? 'on' : 'off')}
-              trackColor={{ true: c.accent, false: c.line }}
-              thumbColor={c.surface} {...switchKnob(c.surface)}
-              accessibilityLabel="Lock Love Birds"
-            />
-          </Row>
-          {lock.on && canBio && (
-            <Row style={{ justifyContent: 'space-between' }}>
-              <T variant="strong" style={{ flex: 1 }}>
-                Unlock with fingerprint
-              </T>
-              <Switch
-                value={lock.biometrics}
-                onValueChange={async (on) => {
-                  await setBiometrics(on);
-                  await reloadLock();
-                }}
-                trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface} {...switchKnob(c.surface)}
-                accessibilityLabel="Unlock with fingerprint"
-              />
-            </Row>
-          )}
-          {lock.on && (
-            <>
-              <T variant="small" muted style={{ fontWeight: '700' }}>
-                {onComputer ? 'Lock after switching to another tab or minimising' : 'Lock after leaving the app'}
-              </T>
-              <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
-                {LOCK_AFTER.map((o) => (
-                  <Chip
-                    key={o.after}
-                    label={o.label}
-                    selected={lock.after === o.after}
-                    onPress={async () => {
-                      await setLockAfter(o.after);
-                      await reloadLock();
-                    }}
-                  />
+              <Row gap={space.sm} style={{ alignItems: 'stretch', flexWrap: 'wrap' }}>
+                {FONTS.map((f) => (
+                  <FontChoice key={f.name} {...f} selected={font === f.name} onPress={() => saveProfile({ font: f.name })} />
                 ))}
               </Row>
-              <Button title="Change PIN" variant="outline" onPress={() => setPinTask('change')} />
-            </>
-          )}
-        </Group>
+            </Group>
 
-        <Group label="Privacy">
-          <T variant="small">
-            Only you and {partner.name} can see your calendar, chat, memories and answers. Photos are stored privately and open only inside the app, unless you save one to your {deviceWord} or save a backup.
-          </T>
-        </Group>
+            <Group label="Your chat bubble">
+              <T variant="small" muted>
+                Your messages show in this style on both phones. {partner.name} picks their own.
+              </T>
+              <Row gap={space.sm} style={{ alignItems: 'stretch', flexWrap: 'wrap' }}>
+                {LOOKS.map((l) => (
+                  <BubbleChoice key={l.look} {...l} selected={profile.bubble === l.look} onPress={() => chooseBubble(l.look)} />
+                ))}
+              </Row>
+            </Group>
 
-        {Platform.OS !== 'ios' && (
-          <Group label="Backup">
-            <BackupControls coupleId={couple.id} userId={profile.id} />
-          </Group>
-        )}
+            <Group label="After dark">
+              <T variant="small" muted>
+                Flirty and erotic questions for your games. A deck appears only when you&apos;ve both switched it on, and the app only shows what&apos;s on for
+                you both.
+              </T>
+              {HEATS.map((h) => {
+                const selected = (profile.heat ?? 0) === h.heat;
+                return (
+                  <Pressable
+                    key={h.heat}
+                    onPress={() => chooseHeat(h.heat)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 4 }}>
+                    <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: selected ? c.accent : c.line, alignItems: 'center', justifyContent: 'center' }}>
+                      {selected && <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: c.accent }} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <T variant="strong">{h.label}</T>
+                      <T variant="small" muted>
+                        {h.note}
+                      </T>
+                    </View>
+                  </Pressable>
+                );
+              })}
+              <T variant="small" accent style={{ fontWeight: '700' }}>
+                {SHARED_TEXT[sharedHeat(profile, partner)]}
+              </T>
+            </Group>
 
-        <Group label="App">
-          <Row style={{ justifyContent: 'space-between' }}>
-            <T muted>Version</T>
-            <T variant="strong">{versionLabel()}</T>
-          </Row>
-          {isUpdatePending ? (
-            <Button title="Restart to update" onPress={restartIntoUpdate} />
-          ) : updatesEnabled ? (
-            <Button title="Check for updates" variant="outline" onPress={checkForUpdate} loading={checking} />
-          ) : null}
-          {updateNote ? <T variant="small" muted>{updateNote}</T> : null}
-        </Group>
+            <Group label="IOUs for missed dailies">
+              <IouSettings />
+            </Group>
 
-        <Group label="Problem reports">
-          <ProblemReports coupleId={couple.id} userId={profile.id} myName={profile.name} partnerName={partner.name} />
-        </Group>
+            {onComputer ? (
+              <Group label="Notifications">
+                <T variant="small">Notifications and reminders arrive on your phone. On this computer, the window&apos;s title shows how many messages are waiting.</T>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <View style={{ flex: 1 }}>
+                  <T variant="strong">Pop-ups on this computer</T>
+                  <T variant="small" muted>
+                    A small pop-up when {partner.name} writes while you&apos;re in another window. It never shows the message itself. Love Birds has to be open, but it can be minimised.
+                  </T>
+                </View>
+                <Switch
+                  value={popUps}
+                  onValueChange={async (on) => {
+                    const now = await setPopUps(on);
+                    setPopUpsShown(now === 'on');
+                    setNotifNote(now === 'blocked' ? 'Your browser is blocking pop-ups from Love Birds. Click the icon at the left of the address bar, allow notifications, then try again.' : '');
+                  }}
+                  trackColor={{ true: c.accent, false: c.line }}
+                  thumbColor={c.surface} {...switchKnob(c.surface)}
+                  accessibilityLabel="Pop-ups on this computer"
+                />
+              </Row>
+              {notifNote ? <T variant="small" muted>{notifNote}</T> : null}
+              </Group>
+            ) : (
+              <Group label="Notifications">
+                <T variant="small">{notif ? STATUS_TEXT[notif] : 'Checking…'}</T>
+                {notif === 'on' && <Button title="Send me a test" variant="outline" onPress={sendTest} />}
+                {(notif === 'off' || notif === 'blocked') && (
+                  <Button title={notif === 'blocked' ? 'Open phone settings' : 'Turn on notifications'} onPress={turnOnNotifications} />
+                )}
+                {notifNote ? <T variant="small" muted>{notifNote}</T> : null}
+                {Platform.OS !== 'ios' && (
+                  <Row style={{ justifyContent: 'space-between' }}>
+                    <View style={{ flex: 1 }}>
+                      <T variant="strong">Chime</T>
+                      <T variant="small" muted>
+                        {chimeInfo(chimeFor(profile.chime)).label}. You each pick the one your own phone plays.
+                      </T>
+                    </View>
+                    <Button title="Change" variant="outline" onPress={() => setChoosingChime(true)} />
+                  </Row>
+                )}
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <View style={{ flex: 1 }}>
+                    <T variant="strong">Evening reminder</T>
+                    <T variant="small" muted>
+                      8 PM, for your rose, thorn and bud and your photo of the day. Skipped once you&apos;ve checked in.
+                    </T>
+                  </View>
+                  <Switch
+                    value={evening}
+                    onValueChange={toggleEvening}
+                    trackColor={{ true: c.accent, false: c.line }}
+                    thumbColor={c.surface} {...switchKnob(c.surface)}
+                    accessibilityLabel="Evening reminder"
+                  />
+                </Row>
+                <View style={{ gap: space.sm }}>
+                  <View>
+                    <T variant="strong">Daily question reminder</T>
+                    <T variant="small" muted>
+                      A nudge with the day&apos;s question in it. Skipped once you&apos;ve answered.
+                    </T>
+                  </View>
+                  <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+                    {QUESTION_TIMES.map((o) => {
+                      const on = questionAt === o.value;
+                      return (
+                        <Pressable
+                          key={o.value}
+                          onPress={() => {
+                            setQuestionAt(o.value);
+                            setQuestionReminder(o.value);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Daily question reminder: ${o.label}`}
+                          accessibilityState={{ selected: on }}
+                          style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1.5, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : 'transparent' }}>
+                          <T variant="small" color={on ? c.accent : c.ink} style={{ fontWeight: '700' }}>
+                            {o.label}
+                          </T>
+                        </Pressable>
+                      );
+                    })}
+                  </Row>
+                </View>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <View style={{ flex: 1 }}>
+                    <T variant="strong">Private notifications</T>
+                    <T variant="small" muted>
+                      Notifications say “New message” instead of showing what {partner.name} wrote in the chat or a letter, so no one else can read it on your lock screen.
+                    </T>
+                  </View>
+                  <Switch
+                    value={privateOn}
+                    onValueChange={(on) => {
+                      setPrivateOn(on);
+                      saveProfile({ private_notifications: on });
+                    }}
+                    trackColor={{ true: c.accent, false: c.line }}
+                    thumbColor={c.surface} {...switchKnob(c.surface)}
+                    accessibilityLabel="Private notifications"
+                  />
+                </Row>
+              </Group>
+            )}
 
-        <Group label="Account">
-          {ctx.session?.user.email ? (
-            <Pressable
-              onPress={() => {
-                setPasswordNote('');
-                setChangingPassword(true);
-              }}
-              accessibilityRole="button">
-              <T variant="strong">Change password</T>
-            </Pressable>
-          ) : null}
-          {passwordNote ? (
-            <T variant="small" muted>
-              {passwordNote}
-            </T>
-          ) : null}
-          <Pressable onPress={signOut} accessibilityRole="button">
-            <T variant="strong">Sign out</T>
-          </Pressable>
-          <Pressable onPress={confirmUnlink} accessibilityRole="button">
-            <T variant="strong" color={c.danger}>
-              Unlink from {partner.name}
-            </T>
-          </Pressable>
-          <Pressable onPress={confirmDelete} accessibilityRole="button">
-            <T variant="strong" color={c.danger}>
-              Delete my account
-            </T>
-          </Pressable>
-        </Group>
-      </ScrollView>
+            {Platform.OS === 'android' && (
+              <Group label="Home-screen widgets">
+                <T variant="small" muted>
+                  See each other from your home screen. Widgets update every half hour and each time you leave the app.
+                </T>
+                {WIDGET_CHOICES.map((w) => (
+                  <Row key={w.name}>
+                    <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+                      <Text style={{ fontSize: 22 }}>{w.badge}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <T variant="strong">
+                        {w.label}{' '}
+                        <T variant="small" muted>
+                          {w.size}
+                        </T>
+                      </T>
+                      <T variant="small" muted>
+                        {w.blurb(partner.name)}
+                      </T>
+                    </View>
+                    <Button title="Add" variant="outline" onPress={() => addWidget(w.name)} />
+                  </Row>
+                ))}
+                {widgetNote ? <T variant="small">{widgetNote}</T> : null}
+                {privateOn ? (
+                  <T variant="small" muted>
+                    Private notifications are on, so widgets leave out plan names and the word {partner.name} picks for their mood.
+                  </T>
+                ) : null}
+              </Group>
+            )}
+
+            <Group label="App lock">
+              <Row style={{ justifyContent: 'space-between' }}>
+                <View style={{ flex: 1 }}>
+                  <T variant="strong">Lock Love Birds</T>
+                  <T variant="small" muted>
+                    Ask for a PIN when the app opens, so no one else can read your chats on this {deviceWord}.
+                  </T>
+                </View>
+                <Switch
+                  value={lock.on}
+                  onValueChange={(on) => setPinTask(on ? 'on' : 'off')}
+                  trackColor={{ true: c.accent, false: c.line }}
+                  thumbColor={c.surface} {...switchKnob(c.surface)}
+                  accessibilityLabel="Lock Love Birds"
+                />
+              </Row>
+              {lock.on && canBio && (
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <T variant="strong" style={{ flex: 1 }}>
+                    Unlock with fingerprint
+                  </T>
+                  <Switch
+                    value={lock.biometrics}
+                    onValueChange={async (on) => {
+                      await setBiometrics(on);
+                      await reloadLock();
+                    }}
+                    trackColor={{ true: c.accent, false: c.line }}
+                    thumbColor={c.surface} {...switchKnob(c.surface)}
+                    accessibilityLabel="Unlock with fingerprint"
+                  />
+                </Row>
+              )}
+              {lock.on && (
+                <>
+                  <T variant="small" muted style={{ fontWeight: '700' }}>
+                    {onComputer ? 'Lock after switching to another tab or minimising' : 'Lock after leaving the app'}
+                  </T>
+                  <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+                    {LOCK_AFTER.map((o) => (
+                      <Chip
+                        key={o.after}
+                        label={o.label}
+                        selected={lock.after === o.after}
+                        onPress={async () => {
+                          await setLockAfter(o.after);
+                          await reloadLock();
+                        }}
+                      />
+                    ))}
+                  </Row>
+                  <Button title="Change PIN" variant="outline" onPress={() => setPinTask('change')} />
+                </>
+              )}
+            </Group>
+
+            <Group label="Privacy">
+              <T variant="small">
+                Only you and {partner.name} can see your calendar, chat, memories and answers. Photos are stored privately and open only inside the app, unless you save one to your {deviceWord} or save a backup.
+              </T>
+            </Group>
+
+            {Platform.OS !== 'ios' && (
+              <Group label="Backup">
+                <BackupControls coupleId={couple.id} userId={profile.id} />
+              </Group>
+            )}
+
+            {onComputer && (
+              <Group label="Keyboard shortcuts">
+                {SHORTCUTS.map(([keys, does]) => (
+                  <Row key={keys} style={{ alignItems: 'flex-start' }}>
+                    <T variant="strong" style={{ width: 128 }}>
+                      {keys}
+                    </T>
+                    <T muted style={{ flex: 1 }}>
+                      {does}
+                    </T>
+                  </Row>
+                ))}
+              </Group>
+            )}
+
+            <Group label="App">
+              <Row style={{ justifyContent: 'space-between' }}>
+                <T muted>Version</T>
+                <T variant="strong">{versionLabel()}</T>
+              </Row>
+              {isUpdatePending ? (
+                <Button title="Restart to update" onPress={restartIntoUpdate} />
+              ) : updatesEnabled ? (
+                <Button title="Check for updates" variant="outline" onPress={checkForUpdate} loading={checking} />
+              ) : null}
+              {updateNote ? <T variant="small" muted>{updateNote}</T> : null}
+            </Group>
+
+            <Group label="Problem reports">
+              <ProblemReports coupleId={couple.id} userId={profile.id} myName={profile.name} partnerName={partner.name} />
+            </Group>
+
+            <Group label="Account">
+              {ctx.session?.user.email ? (
+                <Pressable
+                  onPress={() => {
+                    setPasswordNote('');
+                    setChangingPassword(true);
+                  }}
+                  accessibilityRole="button">
+                  <T variant="strong">Change password</T>
+                </Pressable>
+              ) : null}
+              {passwordNote ? (
+                <T variant="small" muted>
+                  {passwordNote}
+                </T>
+              ) : null}
+              <Pressable onPress={signOut} accessibilityRole="button">
+                <T variant="strong">Sign out</T>
+              </Pressable>
+              <Pressable onPress={confirmUnlink} accessibilityRole="button">
+                <T variant="strong" color={c.danger}>
+                  Unlink from {partner.name}
+                </T>
+              </Pressable>
+              <Pressable onPress={confirmDelete} accessibilityRole="button">
+                <T variant="strong" color={c.danger}>
+                  Delete my account
+                </T>
+              </Pressable>
+            </Group>
+          </ScrollView>
+        </ShownGroups.Provider>
+      </View>
       <PinSetup task={pinTask} onClose={() => setPinTask(null)} />
       <ChangePassword
         open={changingPassword}

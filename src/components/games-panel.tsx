@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 
 import { Button, Card, Glyph, Row, T } from '@/components/ui';
 import { LEVELS, QUIZ, unlockedLevels, WYR } from '@/content/games';
+import { pageWidth, useDesk } from '@/lib/desk';
 import { quizStats, sharedHeat, useGameAnswers, wyrStats } from '@/lib/games';
 import { useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
@@ -10,8 +11,9 @@ import { radius, space, tabBarInset, useColors } from '@/lib/theme';
 
 function GameCard({ emoji, title, body, stat, onPress }: { emoji: string; title: string; body: string; stat: string; onPress: () => void }) {
   const c = useColors();
+  const { wide } = useDesk();
   return (
-    <Card onPress={onPress} accessibilityLabel={`${title}. ${stat}`}>
+    <Card onPress={onPress} accessibilityLabel={`${title}. ${stat}`} style={wide ? { flex: 1 } : undefined}>
       <Row gap={space.md} style={{ alignItems: 'flex-start' }}>
         <View style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
           <T style={{ fontSize: 28, lineHeight: 34 }}>{emoji}</T>
@@ -35,6 +37,7 @@ function GameCard({ emoji, title, body, stat, onPress }: { emoji: string; title:
 
 export function GamesPanel() {
   const c = useColors();
+  const { wide } = useDesk();
   const ctx = useCouple();
   const wyr = useGameAnswers('wyr');
   const quiz = useGameAnswers('quiz');
@@ -58,8 +61,8 @@ export function GamesPanel() {
       ? `You know ${partner.name} ${q.youKnow}/${q.both} · ${partner.name} knows you ${q.theyKnow}/${q.both}`
       : 'Score a point for every right guess';
 
-  return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabBarInset + space.xl, gap: space.md }}>
+  const games = (
+    <>
       <GameCard
         emoji="🎮"
         title="Play live"
@@ -81,6 +84,12 @@ export function GamesPanel() {
         stat={quizStat}
         onPress={() => router.push('/quiz')}
       />
+    </>
+  );
+
+  return (
+    <ScrollView contentContainerStyle={{ paddingHorizontal: wide ? space.xl : space.lg, paddingBottom: tabBarInset + space.xl, gap: space.md, ...(wide && pageWidth) }}>
+      {wide ? <View style={{ flexDirection: 'row', gap: space.md }}>{games}</View> : games}
 
       <View style={{ gap: 2, marginTop: space.md }}>
         <T variant="eyebrow">Talk decks</T>
@@ -94,7 +103,7 @@ export function GamesPanel() {
           return (
             <Card
               key={l.level}
-              style={{ flexBasis: '46%', flexGrow: 1, opacity: open ? 1 : 0.6 }}
+              style={{ flexBasis: wide ? '22%' : '46%', flexGrow: 1, opacity: open ? 1 : 0.6 }}
               tone={open ? 'plain' : 'soft'}
               onPress={() => (open ? router.push({ pathname: '/talk', params: { level: l.level } }) : router.push('/settings'))}
               accessibilityLabel={open ? `${l.label} talk deck` : `${l.label} talk deck, locked. Opens Settings.`}>

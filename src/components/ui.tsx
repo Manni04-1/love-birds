@@ -277,6 +277,8 @@ const GLYPHS = {
   crop: { ios: 'crop', android: 'crop' },
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down' },
   up: { ios: 'chevron.up', android: 'keyboard_arrow_up' },
+  keyboard: { ios: 'keyboard', android: 'keyboard' },
+  more: { ios: 'ellipsis', android: 'more_horiz' },
 } as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
 
 export type GlyphName = keyof typeof GLYPHS;

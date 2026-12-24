@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, useColorScheme, View } from 'react-native';
+import { Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -10,6 +10,7 @@ import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { PlanIconView } from '@/components/plan-icon';
 import { Avatar, Button, Empty, ErrorText, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { addDays, dayLabel, daysBetween, monthLabel, parseISODate, timeLabel, toISODate, today } from '@/lib/dates';
+import { pageWidth, useDesk } from '@/lib/desk';
 import { hashRank } from '@/lib/games';
 import { iconFor, type PlanIcon } from '@/lib/plan-icons';
 import { hasMoments, ideaFor, loadFreeDays, loadMoments, setFree, type DayMoments, type FreeDay, type IdeaPick } from '@/lib/our-days';
@@ -312,7 +313,43 @@ function skipTitle(o: Occurrence): string {
   return ['Today', 'Tomorrow', 'Yesterday'].includes(when) ? `Skip just ${when.toLowerCase()}` : `Skip just on ${when}`;
 }
 
+/** How tall a day is on a computer: the month fills the window, with room in each day for its number and a couple of plans. */
+const cellHeight = (window: number, weeks: number) => Math.round(Math.max(84, Math.min(140, (window - 270) / weeks)));
+
+/** On a computer there's room in each day for what's planned, by name. */
+function DayPlans({ plans, shared, selected }: { plans: Occurrence[]; shared: boolean; selected: boolean }) {
+  const c = useColors();
+  const room = shared || plans.length > 2 ? 1 : 2;
+  const ink = selected ? c.onAccent : c.ink;
+  const more = plans.length - room;
+  return (
+    <View style={{ alignSelf: 'stretch', gap: 2 }}>
+      {plans.slice(0, room).map((o) => (
+        <Row
+          key={`${o.plan.id}-${o.start}`}
+          gap={3}
+          style={{ height: 20, paddingHorizontal: 4, borderRadius: 6, backgroundColor: selected ? alpha(c.onAccent, 0.2) : alpha(o.end > o.start ? c.accent3 : c.accent, 0.15) }}>
+          <PlanIconView icon={iconFor(o.plan)} size={12} color={ink} />
+          <T variant="fine" color={ink} numberOfLines={1} style={{ flex: 1, fontSize: 11.5, fontWeight: '700' }}>
+            {o.plan.title}
+          </T>
+        </Row>
+      ))}
+      <Row gap={4} style={{ justifyContent: 'center' }}>
+        {more > 0 && (
+          <T variant="fine" color={selected ? c.onAccent : c.muted} style={{ fontSize: 11.5 }}>
+            {more} more
+          </T>
+        )}
+        {shared && <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: selected ? c.onAccent : c.accent2 }} />}
+      </Row>
+    </View>
+  );
+}
+
 export default function Calendar() {
+  const { wide } = useDesk();
+  const { height: windowHeight } = useWindowDimensions();
   const c = useColors();
   const dark = useColorScheme() === 'dark';
   const ctx = useCouple();
@@ -432,6 +469,7 @@ export default function Calendar() {
   const daysIn = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: daysIn }, (_, i) => toISODate(new Date(month.getFullYear(), month.getMonth(), i + 1)))];
   while (cells.length % 7) cells.push(null);
+  const cell = cellHeight(windowHeight, cells.length / 7);
   const todayIso = toISODate(today());
   const selectedPlans = byDay.get(selected) ?? [];
   const selectedSpecial = specialByDay.get(selected) ?? [];
@@ -622,366 +660,394 @@ export default function Calendar() {
   const pick = idea?.day === selected ? idea.pick : null;
   const legendDot = (color: string) => <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />;
 
+  const countdown = <Countdown next={next} onPress={() => (next ? jump(next.day) : router.push({ pathname: '/new-plan', params: { day: selected } }))} />;
+
+  // The month, on a card of its own.
+  const monthCard = (
+    <View
+      style={{
+        backgroundColor: c.surface,
+        backgroundImage: `linear-gradient(165deg, ${alpha(c.accent2, dark ? 0.12 : 0.1)} 0%, ${alpha(c.surface, 0)} 42%, ${alpha(c.accent, dark ? 0.1 : 0.06)} 100%)`,
+        borderWidth: 1,
+        borderColor: alpha(c.accent2, dark ? 0.35 : 0.45),
+        borderRadius: radius.xl,
+        padding: space.sm,
+        paddingTop: space.md,
+        gap: space.sm,
+        boxShadow: lift(c, dark, 8),
+      }}>
+      <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }}>
+        <IconButton label="Previous month" onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
+          <Glyph name="prev" color={c.ink} />
+        </IconButton>
+        <View style={{ alignItems: 'center' }} accessible accessibilityRole="header" accessibilityLabel={monthLabel(month)}>
+          <T variant="title" style={{ fontSize: 26, lineHeight: 31 }}>
+            {month.toLocaleDateString('en-GB', { month: 'long' })}
+          </T>
+          <T variant="eyebrow" color={mix(c.accent2, c.ink, 0.25)} style={{ fontSize: 10.5 }}>
+            {`${month.getFullYear()} · ${monthPlans === 0 ? 'nothing planned yet' : monthPlans === 1 ? '1 plan' : `${monthPlans} plans`}`}
+          </T>
+        </View>
+        <IconButton label="Next month" onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
+          <Glyph name="next" color={c.ink} />
+        </IconButton>
+      </Row>
+
+      <View>
+        <View style={{ flexDirection: 'row' }}>
+          {WEEKDAYS.map((w, i) => (
+            <T key={w} variant="eyebrow" color={i >= 5 ? c.accent : c.muted} style={{ flex: 1, textAlign: 'center', paddingVertical: 4 }}>
+              {w}
+            </T>
+          ))}
+        </View>
+        {/* One row per week, seven equal cells each, so rounding can never push Sunday onto the next line. */}
+        {Array.from({ length: cells.length / 7 }, (_, w) => (
+        <View key={`week-${w}`} style={{ flexDirection: 'row' }}>
+          {cells.slice(w * 7, w * 7 + 7).map((iso, j) => {
+            const i = w * 7 + j;
+            if (!iso) return <View key={`blank-${i}`} style={{ flex: 1, ...(wide ? { height: cell } : { aspectRatio: 1 }) }} />;
+            const isSel = iso === selected;
+            const isToday = iso === todayIso;
+            const past = iso < todayIso;
+            const onDay = byDay.get(iso) ?? [];
+            const has = onDay.length > 0;
+            // Each plan's icon, on its first day here: a trip's shows where it starts, or on the 1st if it began last month.
+            const marks = onDay.filter((o) => o.end === o.start || o.start === iso || (o.start < first && iso === first)).slice(0, 2);
+            const trips = onDay.filter((o) => o.end > o.start);
+            const tripStart = trips.some((o) => o.start === iso);
+            const tripEnd = trips.some((o) => o.end === iso);
+            const col = i % 7;
+            const shared = hasMoments(moments.get(iso));
+            const special = specialByDay.get(iso)?.[0];
+            const f = freeByDay.get(iso);
+            const bothFree = !!f?.me && !!f?.them;
+            const label = [
+              parseISODate(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }),
+              special?.title,
+              has && 'has plans',
+              shared && 'shared moments',
+              bothFree && 'you are both free',
+            ]
+              .filter(Boolean)
+              .join(', ');
+            // A trip's band is round where it starts and ends, and a little round where it wraps to the next week.
+            const left = tripStart ? radius.sm : col === 0 ? 5 : 0;
+            const right = tripEnd ? radius.sm : col === 6 ? 5 : 0;
+            return (
+              <Pressable
+                key={iso}
+                onPress={() => setSelected(iso)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSel }}
+                accessibilityLabel={label}
+                style={{ flex: 1, padding: 3, ...(wide ? { height: cell } : { aspectRatio: 1 }) }}>
+                {trips.length > 0 && (
+                  // A band that runs across every day of a trip.
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 5,
+                      bottom: 5,
+                      left: tripStart ? 3 : 0,
+                      right: tripEnd ? 3 : 0,
+                      backgroundColor: alpha(c.accent3, dark ? 0.34 : 0.24),
+                      borderTopLeftRadius: left,
+                      borderBottomLeftRadius: left,
+                      borderTopRightRadius: right,
+                      borderBottomRightRadius: right,
+                    }}
+                  />
+                )}
+                <View
+                  style={[
+                    wide && { borderWidth: 1, borderColor: alpha(c.line, 0.7) },
+                        { flex: 1, borderRadius: radius.sm, alignItems: 'center', justifyContent: wide ? 'flex-start' : 'center', gap: 2, ...(wide && { paddingTop: 5, paddingHorizontal: 4 }) },
+                    bothFree && { backgroundColor: alpha(c.accent2, dark ? 0.2 : 0.24), borderWidth: 1.5, borderStyle: 'dashed', borderColor: alpha(c.accent2, 0.8) },
+                    isToday && { borderWidth: 2, borderStyle: 'solid', borderColor: c.accent },
+                    isSel && {
+                      backgroundColor: c.accent,
+                      backgroundImage: `linear-gradient(150deg, ${mix(c.accent, c.accent2, 0.45)} 0%, ${c.accent} 70%)`,
+                      borderWidth: 0,
+                      boxShadow: `0px 4px 14px ${alpha(c.accent, dark ? 0.6 : 0.45)}`,
+                    },
+                  ]}>
+                  {special && (
+                    <T style={{ position: 'absolute', top: 1, right: 2, fontSize: 10, lineHeight: 13 }} accessibilityElementsHidden importantForAccessibility="no">
+                      {special.emoji}
+                    </T>
+                  )}
+                  <T
+                    style={{ fontWeight: isSel || isToday ? '800' : '600', fontVariant: ['tabular-nums'], lineHeight: 19 }}
+                    color={isSel ? c.onAccent : past ? alpha(c.ink, 0.45) : c.ink}>
+                    {parseISODate(iso).getDate()}
+                  </T>
+                  {wide ? (
+                    <DayPlans plans={onDay} shared={shared} selected={isSel} />
+                  ) : (
+                    <Row gap={1} style={{ height: 14, opacity: past && !isSel ? 0.6 : 1 }}>
+                      {marks.map((o) => (
+                        <PlanIconView key={`${o.plan.id}-${o.start}`} icon={iconFor(o.plan)} size={14} color={isSel ? c.onAccent : mix(c.accent, c.ink, 0.2)} />
+                      ))}
+                      {shared && <View style={{ width: 6, height: 6, marginLeft: 2, borderRadius: 3, backgroundColor: isSel ? c.onAccent : c.accent2 }} />}
+                    </Row>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+        ))}
+      </View>
+      <View style={{ height: 1, backgroundColor: c.line, marginHorizontal: space.sm }} />
+      <Row gap={space.md} style={{ flexWrap: 'wrap', justifyContent: 'center', rowGap: 6, paddingBottom: 4 }}>
+        <Row gap={5}>
+          <PlanIconView icon={{ emoji: '📅', glyph: null }} size={13} />
+          <T variant="fine">Plans</T>
+        </Row>
+        <Row gap={5}>
+          <View style={{ width: 16, height: 8, borderRadius: 4, backgroundColor: alpha(c.accent3, dark ? 0.6 : 0.45) }} />
+          <T variant="fine">Several days</T>
+        </Row>
+        <Row gap={5}>
+          {legendDot(c.accent2)}
+          <T variant="fine">Your day together</T>
+        </Row>
+        <Row gap={5}>
+          <View style={{ width: 12, height: 12, borderRadius: 4, borderWidth: 1.5, borderStyle: 'dashed', borderColor: alpha(c.accent2, 0.8), backgroundColor: alpha(c.accent2, 0.24) }} />
+          <T variant="fine">Both free</T>
+        </Row>
+      </Row>
+    </View>
+  );
+
+  const dayAndAhead = (
+    <>
+      {/* The chosen day, like a page torn from a desk calendar. */}
+      <Row gap={space.md} style={{ marginTop: space.md }}>
+        <View style={{ width: 58, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, boxShadow: lift(c, dark, 3) }}>
+          <View
+            style={{
+              alignItems: 'center',
+              paddingVertical: 3,
+              backgroundColor: c.accent,
+              backgroundImage: `linear-gradient(90deg, ${c.accent} 0%, ${mix(c.accent, c.accent2, 0.5)} 100%)`,
+              borderTopLeftRadius: radius.sm - 1,
+              borderTopRightRadius: radius.sm - 1,
+            }}>
+            <T variant="eyebrow" color={c.onAccent} style={{ fontSize: 10, letterSpacing: 1.2 }}>
+              {page.weekday}
+            </T>
+          </View>
+          <View style={{ alignItems: 'center', paddingTop: 1, paddingBottom: 5 }}>
+            <T variant="title" style={{ fontSize: 26, lineHeight: 30 }}>
+              {page.day}
+            </T>
+            <T variant="fine" style={{ lineHeight: 14 }}>
+              {page.month}
+            </T>
+          </View>
+          {/* The rings it hung from. */}
+          <View style={{ position: 'absolute', top: -4, left: 13, width: 6, height: 10, borderRadius: 3, backgroundColor: mix(c.muted, c.ink, 0.3) }} />
+          <View style={{ position: 'absolute', top: -4, right: 13, width: 6, height: 10, borderRadius: 3, backgroundColor: mix(c.muted, c.ink, 0.3) }} />
+        </View>
+        <View style={{ flex: 1, gap: 1 }}>
+          <T variant="heading" accessibilityRole="header">
+            {dayLabel(selected)}
+          </T>
+          <T variant="small" muted>
+            {[
+              parseISODate(selected).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+              selectedPlans.length === 1 ? '1 plan' : selectedPlans.length > 1 ? `${selectedPlans.length} plans` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </T>
+        </View>
+        {selected !== todayIso && (
+          <Pressable
+            onPress={() => jump(todayIso)}
+            accessibilityRole="button"
+            accessibilityLabel="Back to today"
+            hitSlop={6}
+            style={({ pressed }) => ({
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: radius.pill,
+              backgroundColor: alpha(c.accent, 0.14),
+              borderWidth: 1,
+              borderColor: alpha(c.accent, 0.45),
+              opacity: pressed ? 0.8 : 1,
+            })}>
+            <T variant="fine" color={mix(c.accent, c.ink, 0.25)} style={{ fontWeight: '800' }}>
+              Today
+            </T>
+          </Pressable>
+        )}
+      </Row>
+
+      {selectedSpecial.map((s) => (
+        <Pressable
+          key={`${s.kind}-${s.title}`}
+          disabled={!s.link}
+          onPress={() => s.link && router.push(s.link as never)}
+          accessibilityRole={s.link ? 'button' : undefined}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            gap: space.md,
+            alignItems: 'center',
+            backgroundColor: c.accentSoft,
+            backgroundImage: `linear-gradient(120deg, ${alpha(c.accent2, dark ? 0.3 : 0.32)} 0%, ${alpha(c.accent, dark ? 0.2 : 0.14)} 100%)`,
+            borderWidth: 1,
+            borderColor: alpha(c.accent2, 0.55),
+            borderRadius: radius.lg,
+            padding: space.md,
+            opacity: pressed ? 0.8 : 1,
+          })}>
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: alpha(c.surface, 0.8), alignItems: 'center', justifyContent: 'center' }}>
+            <T style={{ fontSize: 26, lineHeight: 32 }}>{s.emoji}</T>
+          </View>
+          <View style={{ flex: 1 }}>
+            <T variant="strong">{s.title}</T>
+            {s.note ? <T variant="small" muted>{s.note}</T> : null}
+            {s.linkLabel ? (
+              <T variant="small" accent style={{ fontWeight: '700' }}>
+                {s.linkLabel}
+              </T>
+            ) : null}
+          </View>
+          {s.link ? <Glyph name="next" color={c.muted} size={18} /> : null}
+        </Pressable>
+      ))}
+
+      {future && (
+        <View
+          style={{
+            backgroundColor: c.surface,
+            backgroundImage: bothFreeSelected
+              ? `linear-gradient(130deg, ${alpha(c.accent2, 0.3)} 0%, ${alpha(c.accent, dark ? 0.18 : 0.12)} 100%)`
+              : `linear-gradient(130deg, ${alpha(c.accent3, dark ? 0.16 : 0.1)} 0%, ${alpha(c.surface, 0)} 65%)`,
+            borderColor: bothFreeSelected ? c.accent2 : c.line,
+            borderWidth: bothFreeSelected ? 2 : 1,
+            borderRadius: radius.lg,
+            padding: space.md,
+            gap: space.sm,
+            boxShadow: lift(c, dark, 3),
+          }}>
+          <Row>
+            <Badge emoji={bothFreeSelected ? '🥂' : '🌙'} tint={bothFreeSelected ? c.accent2 : c.accent3} size={38} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <T variant="strong">{bothFreeSelected ? 'You’re both free this evening 🎉' : 'Free this evening?'}</T>
+              <T variant="small" muted>
+                {selectedFree.them ? `${partner.name} is free.` : `${partner.name} hasn’t said yet.`}
+                {selectedFree.me ? ' You are too.' : ''}
+              </T>
+            </View>
+            <Pressable
+              onPress={() => toggleFree(!selectedFree.me)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedFree.me }}
+              style={({ pressed }) => ({
+                minHeight: 42,
+                paddingHorizontal: 16,
+                borderRadius: radius.pill,
+                justifyContent: 'center',
+                borderWidth: 1.5,
+                borderColor: selectedFree.me ? c.accent : alpha(c.accent, 0.55),
+                backgroundColor: selectedFree.me ? c.accent : alpha(c.accent, 0.06),
+                transform: [{ scale: pressed ? 0.96 : 1 }],
+              })}>
+              <T variant="small" color={selectedFree.me ? c.onAccent : mix(c.accent, c.ink, 0.2)} style={{ fontWeight: '800' }}>
+                {selectedFree.me ? 'I’m free ✓' : 'I’m free'}
+              </T>
+            </Pressable>
+          </Row>
+          {bothFreeSelected && pick && (
+            <View style={{ gap: space.sm, borderTopWidth: 1, borderTopColor: alpha(c.accent2, 0.5), paddingTop: space.sm }}>
+              <T variant="small" accent style={{ fontWeight: '700' }}>
+                {pick.matched ? 'You both liked this idea' : 'How about this?'}
+              </T>
+              <T variant="strong">{pick.title}</T>
+              {pick.details ? <T variant="small" muted>{pick.details}</T> : null}
+              <Button
+                title="Plan it for this evening"
+                onPress={() => router.push({ pathname: '/new-plan', params: { day: selected, title: pick.title, ...(pick.matched ? { match: pick.id } : {}) } })}
+              />
+            </View>
+          )}
+          {freeError ? <T variant="small" color={c.danger}>{freeError}</T> : null}
+        </View>
+      )}
+
+      {selectedPlans.length ? (
+        selectedPlans.map((o) => planRow(o, selected))
+      ) : future ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/new-plan', params: { day: selected } })}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.md,
+            borderWidth: 1.5,
+            borderStyle: 'dashed',
+            borderColor: alpha(c.accent, 0.5),
+            backgroundColor: alpha(c.accent, dark ? 0.08 : 0.05),
+            borderRadius: radius.lg,
+            padding: space.md,
+            opacity: pressed ? 0.8 : 1,
+          })}>
+          <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
+            <Glyph name="plus" color={c.onAccent} size={20} />
+          </View>
+          <T variant="small" muted style={{ flex: 1 }}>
+            Nothing planned. Tap here to add something for you both.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {!future || selected === todayIso ? (
+        <>
+          <Heading emoji="📔" title="Your day together" tint={c.accent2} />
+          <OurDay day={selected} m={moments.get(selected)} partnerName={partner.name} question={selectedQuestion} onOpenPhoto={(photos, start) => setViewer({ photos, start })} />
+        </>
+      ) : null}
+
+      <Heading emoji="🎟️" title="Coming up" tint={c.accent3} />
+      {upcoming.length ? upcoming.map((o) => planRow(o, null)) : <Empty>No plans ahead yet.</Empty>}
+      <T variant="fine" style={{ textAlign: 'center' }}>
+        Tap a plan to change it, skip it once, or delete it.
+      </T>
+    </>
+  );
+
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page }}>
       <ThemeBackdrop />
-      <Row style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, justifyContent: 'space-between' }}>
+      <Row style={{ paddingHorizontal: wide ? space.xl : space.lg, paddingVertical: space.sm, justifyContent: 'space-between', ...(wide && pageWidth) }}>
         <T variant="title">Calendar</T>
         <IconButton label="Add a plan" accent onPress={() => router.push({ pathname: '/new-plan', params: { day: selected } })}>
           <Glyph name="plus" color={c.onAccent} />
         </IconButton>
       </Row>
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, paddingBottom: tabBarInset + space.xl, gap: space.md }}>
-        <Countdown next={next} onPress={() => (next ? jump(next.day) : router.push({ pathname: '/new-plan', params: { day: selected } }))} />
-
-        {/* The month, on a card of its own. */}
-        <View
-          style={{
-            backgroundColor: c.surface,
-            backgroundImage: `linear-gradient(165deg, ${alpha(c.accent2, dark ? 0.12 : 0.1)} 0%, ${alpha(c.surface, 0)} 42%, ${alpha(c.accent, dark ? 0.1 : 0.06)} 100%)`,
-            borderWidth: 1,
-            borderColor: alpha(c.accent2, dark ? 0.35 : 0.45),
-            borderRadius: radius.xl,
-            padding: space.sm,
-            paddingTop: space.md,
-            gap: space.sm,
-            boxShadow: lift(c, dark, 8),
-          }}>
-          <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }}>
-            <IconButton label="Previous month" onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
-              <Glyph name="prev" color={c.ink} />
-            </IconButton>
-            <View style={{ alignItems: 'center' }} accessible accessibilityRole="header" accessibilityLabel={monthLabel(month)}>
-              <T variant="title" style={{ fontSize: 26, lineHeight: 31 }}>
-                {month.toLocaleDateString('en-GB', { month: 'long' })}
-              </T>
-              <T variant="eyebrow" color={mix(c.accent2, c.ink, 0.25)} style={{ fontSize: 10.5 }}>
-                {`${month.getFullYear()} · ${monthPlans === 0 ? 'nothing planned yet' : monthPlans === 1 ? '1 plan' : `${monthPlans} plans`}`}
-              </T>
-            </View>
-            <IconButton label="Next month" onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
-              <Glyph name="next" color={c.ink} />
-            </IconButton>
-          </Row>
-
-          <View>
-            <View style={{ flexDirection: 'row' }}>
-              {WEEKDAYS.map((w, i) => (
-                <T key={w} variant="eyebrow" color={i >= 5 ? c.accent : c.muted} style={{ flex: 1, textAlign: 'center', paddingVertical: 4 }}>
-                  {w}
-                </T>
-              ))}
-            </View>
-            {/* One row per week, seven equal cells each, so rounding can never push Sunday onto the next line. */}
-            {Array.from({ length: cells.length / 7 }, (_, w) => (
-            <View key={`week-${w}`} style={{ flexDirection: 'row' }}>
-              {cells.slice(w * 7, w * 7 + 7).map((iso, j) => {
-                const i = w * 7 + j;
-                if (!iso) return <View key={`blank-${i}`} style={{ flex: 1, aspectRatio: 1 }} />;
-                const isSel = iso === selected;
-                const isToday = iso === todayIso;
-                const past = iso < todayIso;
-                const onDay = byDay.get(iso) ?? [];
-                const has = onDay.length > 0;
-                // Each plan's icon, on its first day here: a trip's shows where it starts, or on the 1st if it began last month.
-                const marks = onDay.filter((o) => o.end === o.start || o.start === iso || (o.start < first && iso === first)).slice(0, 2);
-                const trips = onDay.filter((o) => o.end > o.start);
-                const tripStart = trips.some((o) => o.start === iso);
-                const tripEnd = trips.some((o) => o.end === iso);
-                const col = i % 7;
-                const shared = hasMoments(moments.get(iso));
-                const special = specialByDay.get(iso)?.[0];
-                const f = freeByDay.get(iso);
-                const bothFree = !!f?.me && !!f?.them;
-                const label = [
-                  parseISODate(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }),
-                  special?.title,
-                  has && 'has plans',
-                  shared && 'shared moments',
-                  bothFree && 'you are both free',
-                ]
-                  .filter(Boolean)
-                  .join(', ');
-                // A trip's band is round where it starts and ends, and a little round where it wraps to the next week.
-                const left = tripStart ? radius.sm : col === 0 ? 5 : 0;
-                const right = tripEnd ? radius.sm : col === 6 ? 5 : 0;
-                return (
-                  <Pressable
-                    key={iso}
-                    onPress={() => setSelected(iso)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSel }}
-                    accessibilityLabel={label}
-                    style={{ flex: 1, aspectRatio: 1, padding: 3 }}>
-                    {trips.length > 0 && (
-                      // A band that runs across every day of a trip.
-                      <View
-                        style={{
-                          position: 'absolute',
-                          top: 5,
-                          bottom: 5,
-                          left: tripStart ? 3 : 0,
-                          right: tripEnd ? 3 : 0,
-                          backgroundColor: alpha(c.accent3, dark ? 0.34 : 0.24),
-                          borderTopLeftRadius: left,
-                          borderBottomLeftRadius: left,
-                          borderTopRightRadius: right,
-                          borderBottomRightRadius: right,
-                        }}
-                      />
-                    )}
-                    <View
-                      style={[
-                        { flex: 1, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', gap: 2 },
-                        bothFree && { backgroundColor: alpha(c.accent2, dark ? 0.2 : 0.24), borderWidth: 1.5, borderStyle: 'dashed', borderColor: alpha(c.accent2, 0.8) },
-                        isToday && { borderWidth: 2, borderStyle: 'solid', borderColor: c.accent },
-                        isSel && {
-                          backgroundColor: c.accent,
-                          backgroundImage: `linear-gradient(150deg, ${mix(c.accent, c.accent2, 0.45)} 0%, ${c.accent} 70%)`,
-                          borderWidth: 0,
-                          boxShadow: `0px 4px 14px ${alpha(c.accent, dark ? 0.6 : 0.45)}`,
-                        },
-                      ]}>
-                      {special && (
-                        <T style={{ position: 'absolute', top: 1, right: 2, fontSize: 10, lineHeight: 13 }} accessibilityElementsHidden importantForAccessibility="no">
-                          {special.emoji}
-                        </T>
-                      )}
-                      <T
-                        style={{ fontWeight: isSel || isToday ? '800' : '600', fontVariant: ['tabular-nums'], lineHeight: 19 }}
-                        color={isSel ? c.onAccent : past ? alpha(c.ink, 0.45) : c.ink}>
-                        {parseISODate(iso).getDate()}
-                      </T>
-                      <Row gap={1} style={{ height: 14, opacity: past && !isSel ? 0.6 : 1 }}>
-                        {marks.map((o) => (
-                          <PlanIconView key={`${o.plan.id}-${o.start}`} icon={iconFor(o.plan)} size={14} color={isSel ? c.onAccent : mix(c.accent, c.ink, 0.2)} />
-                        ))}
-                        {shared && <View style={{ width: 6, height: 6, marginLeft: 2, borderRadius: 3, backgroundColor: isSel ? c.onAccent : c.accent2 }} />}
-                      </Row>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-            ))}
-          </View>
-          <View style={{ height: 1, backgroundColor: c.line, marginHorizontal: space.sm }} />
-          <Row gap={space.md} style={{ flexWrap: 'wrap', justifyContent: 'center', rowGap: 6, paddingBottom: 4 }}>
-            <Row gap={5}>
-              <PlanIconView icon={{ emoji: '📅', glyph: null }} size={13} />
-              <T variant="fine">Plans</T>
-            </Row>
-            <Row gap={5}>
-              <View style={{ width: 16, height: 8, borderRadius: 4, backgroundColor: alpha(c.accent3, dark ? 0.6 : 0.45) }} />
-              <T variant="fine">Several days</T>
-            </Row>
-            <Row gap={5}>
-              {legendDot(c.accent2)}
-              <T variant="fine">Your day together</T>
-            </Row>
-            <Row gap={5}>
-              <View style={{ width: 12, height: 12, borderRadius: 4, borderWidth: 1.5, borderStyle: 'dashed', borderColor: alpha(c.accent2, 0.8), backgroundColor: alpha(c.accent2, 0.24) }} />
-              <T variant="fine">Both free</T>
-            </Row>
-          </Row>
+      {wide ? (
+        // On a computer: the month stays put on the left while the chosen day and what's coming scroll on the right.
+        <View style={{ flex: 1, flexDirection: 'row', ...pageWidth }}>
+          <ScrollView style={{ flex: 1.7 }} contentContainerStyle={{ padding: space.xl, paddingTop: space.sm, paddingRight: space.md, gap: space.md }}>
+            {monthCard}
+          </ScrollView>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, paddingTop: space.sm, paddingLeft: space.md, gap: space.md }}>
+            {countdown}
+            {dayAndAhead}
+          </ScrollView>
         </View>
-
-        {/* The chosen day, like a page torn from a desk calendar. */}
-        <Row gap={space.md} style={{ marginTop: space.md }}>
-          <View style={{ width: 58, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, boxShadow: lift(c, dark, 3) }}>
-            <View
-              style={{
-                alignItems: 'center',
-                paddingVertical: 3,
-                backgroundColor: c.accent,
-                backgroundImage: `linear-gradient(90deg, ${c.accent} 0%, ${mix(c.accent, c.accent2, 0.5)} 100%)`,
-                borderTopLeftRadius: radius.sm - 1,
-                borderTopRightRadius: radius.sm - 1,
-              }}>
-              <T variant="eyebrow" color={c.onAccent} style={{ fontSize: 10, letterSpacing: 1.2 }}>
-                {page.weekday}
-              </T>
-            </View>
-            <View style={{ alignItems: 'center', paddingTop: 1, paddingBottom: 5 }}>
-              <T variant="title" style={{ fontSize: 26, lineHeight: 30 }}>
-                {page.day}
-              </T>
-              <T variant="fine" style={{ lineHeight: 14 }}>
-                {page.month}
-              </T>
-            </View>
-            {/* The rings it hung from. */}
-            <View style={{ position: 'absolute', top: -4, left: 13, width: 6, height: 10, borderRadius: 3, backgroundColor: mix(c.muted, c.ink, 0.3) }} />
-            <View style={{ position: 'absolute', top: -4, right: 13, width: 6, height: 10, borderRadius: 3, backgroundColor: mix(c.muted, c.ink, 0.3) }} />
-          </View>
-          <View style={{ flex: 1, gap: 1 }}>
-            <T variant="heading" accessibilityRole="header">
-              {dayLabel(selected)}
-            </T>
-            <T variant="small" muted>
-              {[
-                parseISODate(selected).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
-                selectedPlans.length === 1 ? '1 plan' : selectedPlans.length > 1 ? `${selectedPlans.length} plans` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </T>
-          </View>
-          {selected !== todayIso && (
-            <Pressable
-              onPress={() => jump(todayIso)}
-              accessibilityRole="button"
-              accessibilityLabel="Back to today"
-              hitSlop={6}
-              style={({ pressed }) => ({
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: radius.pill,
-                backgroundColor: alpha(c.accent, 0.14),
-                borderWidth: 1,
-                borderColor: alpha(c.accent, 0.45),
-                opacity: pressed ? 0.8 : 1,
-              })}>
-              <T variant="fine" color={mix(c.accent, c.ink, 0.25)} style={{ fontWeight: '800' }}>
-                Today
-              </T>
-            </Pressable>
-          )}
-        </Row>
-
-        {selectedSpecial.map((s) => (
-          <Pressable
-            key={`${s.kind}-${s.title}`}
-            disabled={!s.link}
-            onPress={() => s.link && router.push(s.link as never)}
-            accessibilityRole={s.link ? 'button' : undefined}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              gap: space.md,
-              alignItems: 'center',
-              backgroundColor: c.accentSoft,
-              backgroundImage: `linear-gradient(120deg, ${alpha(c.accent2, dark ? 0.3 : 0.32)} 0%, ${alpha(c.accent, dark ? 0.2 : 0.14)} 100%)`,
-              borderWidth: 1,
-              borderColor: alpha(c.accent2, 0.55),
-              borderRadius: radius.lg,
-              padding: space.md,
-              opacity: pressed ? 0.8 : 1,
-            })}>
-            <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: alpha(c.surface, 0.8), alignItems: 'center', justifyContent: 'center' }}>
-              <T style={{ fontSize: 26, lineHeight: 32 }}>{s.emoji}</T>
-            </View>
-            <View style={{ flex: 1 }}>
-              <T variant="strong">{s.title}</T>
-              {s.note ? <T variant="small" muted>{s.note}</T> : null}
-              {s.linkLabel ? (
-                <T variant="small" accent style={{ fontWeight: '700' }}>
-                  {s.linkLabel}
-                </T>
-              ) : null}
-            </View>
-            {s.link ? <Glyph name="next" color={c.muted} size={18} /> : null}
-          </Pressable>
-        ))}
-
-        {future && (
-          <View
-            style={{
-              backgroundColor: c.surface,
-              backgroundImage: bothFreeSelected
-                ? `linear-gradient(130deg, ${alpha(c.accent2, 0.3)} 0%, ${alpha(c.accent, dark ? 0.18 : 0.12)} 100%)`
-                : `linear-gradient(130deg, ${alpha(c.accent3, dark ? 0.16 : 0.1)} 0%, ${alpha(c.surface, 0)} 65%)`,
-              borderColor: bothFreeSelected ? c.accent2 : c.line,
-              borderWidth: bothFreeSelected ? 2 : 1,
-              borderRadius: radius.lg,
-              padding: space.md,
-              gap: space.sm,
-              boxShadow: lift(c, dark, 3),
-            }}>
-            <Row>
-              <Badge emoji={bothFreeSelected ? '🥂' : '🌙'} tint={bothFreeSelected ? c.accent2 : c.accent3} size={38} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <T variant="strong">{bothFreeSelected ? 'You’re both free this evening 🎉' : 'Free this evening?'}</T>
-                <T variant="small" muted>
-                  {selectedFree.them ? `${partner.name} is free.` : `${partner.name} hasn’t said yet.`}
-                  {selectedFree.me ? ' You are too.' : ''}
-                </T>
-              </View>
-              <Pressable
-                onPress={() => toggleFree(!selectedFree.me)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: selectedFree.me }}
-                style={({ pressed }) => ({
-                  minHeight: 42,
-                  paddingHorizontal: 16,
-                  borderRadius: radius.pill,
-                  justifyContent: 'center',
-                  borderWidth: 1.5,
-                  borderColor: selectedFree.me ? c.accent : alpha(c.accent, 0.55),
-                  backgroundColor: selectedFree.me ? c.accent : alpha(c.accent, 0.06),
-                  transform: [{ scale: pressed ? 0.96 : 1 }],
-                })}>
-                <T variant="small" color={selectedFree.me ? c.onAccent : mix(c.accent, c.ink, 0.2)} style={{ fontWeight: '800' }}>
-                  {selectedFree.me ? 'I’m free ✓' : 'I’m free'}
-                </T>
-              </Pressable>
-            </Row>
-            {bothFreeSelected && pick && (
-              <View style={{ gap: space.sm, borderTopWidth: 1, borderTopColor: alpha(c.accent2, 0.5), paddingTop: space.sm }}>
-                <T variant="small" accent style={{ fontWeight: '700' }}>
-                  {pick.matched ? 'You both liked this idea' : 'How about this?'}
-                </T>
-                <T variant="strong">{pick.title}</T>
-                {pick.details ? <T variant="small" muted>{pick.details}</T> : null}
-                <Button
-                  title="Plan it for this evening"
-                  onPress={() => router.push({ pathname: '/new-plan', params: { day: selected, title: pick.title, ...(pick.matched ? { match: pick.id } : {}) } })}
-                />
-              </View>
-            )}
-            {freeError ? <T variant="small" color={c.danger}>{freeError}</T> : null}
-          </View>
-        )}
-
-        {selectedPlans.length ? (
-          selectedPlans.map((o) => planRow(o, selected))
-        ) : future ? (
-          <Pressable
-            onPress={() => router.push({ pathname: '/new-plan', params: { day: selected } })}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.md,
-              borderWidth: 1.5,
-              borderStyle: 'dashed',
-              borderColor: alpha(c.accent, 0.5),
-              backgroundColor: alpha(c.accent, dark ? 0.08 : 0.05),
-              borderRadius: radius.lg,
-              padding: space.md,
-              opacity: pressed ? 0.8 : 1,
-            })}>
-            <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
-              <Glyph name="plus" color={c.onAccent} size={20} />
-            </View>
-            <T variant="small" muted style={{ flex: 1 }}>
-              Nothing planned. Tap here to add something for you both.
-            </T>
-          </Pressable>
-        ) : null}
-
-        {!future || selected === todayIso ? (
-          <>
-            <Heading emoji="📔" title="Your day together" tint={c.accent2} />
-            <OurDay day={selected} m={moments.get(selected)} partnerName={partner.name} question={selectedQuestion} onOpenPhoto={(photos, start) => setViewer({ photos, start })} />
-          </>
-        ) : null}
-
-        <Heading emoji="🎟️" title="Coming up" tint={c.accent3} />
-        {upcoming.length ? upcoming.map((o) => planRow(o, null)) : <Empty>No plans ahead yet.</Empty>}
-        <T variant="fine" style={{ textAlign: 'center' }}>
-          Tap a plan to change it, skip it once, or delete it.
-        </T>
-      </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, paddingBottom: tabBarInset + space.xl, gap: space.md }}>
+          {countdown}
+          {monthCard}
+          {dayAndAhead}
+        </ScrollView>
+      )}
       <Sheet open={!!open} onClose={() => setOpen(null)}>
         {open && !confirmDelete && (
           <>

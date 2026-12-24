@@ -6,6 +6,7 @@ import { Garden } from '@/components/garden';
 import { Button, Card, Glyph, ProgressBar, Row, T } from '@/components/ui';
 import { tonightKind } from '@/content/tonight';
 import { shortDate } from '@/lib/dates';
+import { pageWidth, useDesk } from '@/lib/desk';
 import { ksh, loadFunds, topFund } from '@/lib/funds';
 import { gardenPoints, gardenStage, GROWS, loadGarden, topGrowers, type GardenCounts } from '@/lib/garden';
 import { useRoom } from '@/lib/room';
@@ -245,13 +246,14 @@ function TonightCard({ decider, userId, partnerName }: { decider: Decider; userI
 
 function Tile({ emoji, title, sub, badge, onPress }: { emoji: string; title: string; sub: string; badge?: string; onPress: () => void }) {
   const c = useColors();
+  const { wide } = useDesk();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${badge ? `${badge}. ` : ''}${sub}`}
       style={({ pressed }) => ({
-        flexBasis: '47%',
+        flexBasis: wide ? '30%' : '47%',
         flexGrow: 1,
         backgroundColor: c.surface,
         borderColor: c.line,
@@ -309,6 +311,7 @@ function FundCard({ fund, total }: { fund: Fund; total: number }) {
 /** The Us tab of Together: your garden, this week's challenge, badges and the bucket list. */
 export function UsPanel() {
   const c = useColors();
+  const { wide } = useDesk();
   const ctx = useCouple();
   const room = useRoom();
   const coupleId = ctx?.couple.id;
@@ -404,22 +407,8 @@ export function UsPanel() {
     setBusy(false);
   }
 
-  return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabBarInset + space.xl, gap: space.lg }}>
-      {room.partnerOnline && (
-        <Card tone="soft" onPress={() => router.push('/live')} accessibilityLabel={`${partner.name} is here now. Play a live game.`}>
-          <Row gap={space.md}>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#2BB673' }} />
-            <View style={{ flex: 1 }}>
-              <T variant="strong">{partner.name} is here now</T>
-              <T variant="small" muted>
-                Play a quick live game together
-              </T>
-            </View>
-            <T style={{ fontSize: 26, lineHeight: 32 }}>🎮</T>
-          </Row>
-        </Card>
-      )}
+  const thisWeek = (
+    <>
       {tonight && <TonightCard decider={tonight} userId={userId} partnerName={partner.name} />}
       {counts && <GardenCard counts={counts} />}
       <ChallengeCard
@@ -446,23 +435,67 @@ export function UsPanel() {
           {error}
         </T>
       )}
-      <Badges badges={summary.badges} />
-      <View style={{ gap: space.sm }}>
-        <T variant="eyebrow">More for you two</T>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-          <Tile emoji="🍿" title="Tonight" sub="Can't decide? Swipe till you match" onPress={() => router.push('/tonight')} />
-          <Tile emoji="📝" title="Shared lists" sub="Groceries, to-dos and your watchlist" badge={listOpen ? `${listOpen} to do` : undefined} onPress={() => router.push('/lists')} />
-          <Tile emoji="🎁" title="Wishlists" sub={`What you'd love, and what ${partner.name} would`} onPress={() => router.push('/wishlist')} />
-          <Tile emoji="📖" title="Our story" sub="Your firsts and big moments" onPress={() => router.push('/our-story')} />
-          <Tile emoji="🎟️" title="Love coupons" sub="Give a treat. They cash it in when they like" badge={couponsReady ? `${couponsReady} for you` : undefined} onPress={() => router.push('/coupons')} />
-          <Tile emoji="✈️" title="Trip fund" sub="Save up together for a dream" onPress={() => router.push('/trip-fund')} />
-          <Tile emoji="⏳" title="Time capsule" sub="A letter that stays sealed until the day you pick" onPress={() => router.push('/letters')} />
-          <Tile emoji="📊" title="Monthly recap" sub="Your month together, in numbers" onPress={() => router.push('/recap')} />
-          <Tile emoji="🎶" title="Our soundtrack" sub="Every song you've sent each other, and our song" onPress={() => router.push('/soundtrack')} />
-        </View>
+    </>
+  );
+  const badges = <Badges badges={summary.badges} />;
+  const more = (
+    <View style={{ gap: space.sm }}>
+      <T variant="eyebrow">More for you two</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        <Tile emoji="🍿" title="Tonight" sub="Can't decide? Swipe till you match" onPress={() => router.push('/tonight')} />
+        <Tile emoji="📝" title="Shared lists" sub="Groceries, to-dos and your watchlist" badge={listOpen ? `${listOpen} to do` : undefined} onPress={() => router.push('/lists')} />
+        <Tile emoji="🎁" title="Wishlists" sub={`What you'd love, and what ${partner.name} would`} onPress={() => router.push('/wishlist')} />
+        <Tile emoji="📖" title="Our story" sub="Your firsts and big moments" onPress={() => router.push('/our-story')} />
+        <Tile emoji="🎟️" title="Love coupons" sub="Give a treat. They cash it in when they like" badge={couponsReady ? `${couponsReady} for you` : undefined} onPress={() => router.push('/coupons')} />
+        <Tile emoji="✈️" title="Trip fund" sub="Save up together for a dream" onPress={() => router.push('/trip-fund')} />
+        <Tile emoji="⏳" title="Time capsule" sub="A letter that stays sealed until the day you pick" onPress={() => router.push('/letters')} />
+        <Tile emoji="📊" title="Monthly recap" sub="Your month together, in numbers" onPress={() => router.push('/recap')} />
+        <Tile emoji="🎶" title="Our soundtrack" sub="Every song you've sent each other, and our song" onPress={() => router.push('/soundtrack')} />
       </View>
+    </View>
+  );
+  const saving = (
+    <>
       {fund && <FundCard fund={fund.fund} total={fund.total} />}
       <BucketCard items={bucket} />
+    </>
+  );
+
+  return (
+    <ScrollView contentContainerStyle={{ paddingHorizontal: wide ? space.xl : space.lg, paddingBottom: tabBarInset + space.xl, gap: space.lg, ...(wide && pageWidth) }}>
+      {room.partnerOnline && (
+        <Card tone="soft" onPress={() => router.push('/live')} accessibilityLabel={`${partner.name} is here now. Play a live game.`}>
+          <Row gap={space.md}>
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#2BB673' }} />
+            <View style={{ flex: 1 }}>
+              <T variant="strong">{partner.name} is here now</T>
+              <T variant="small" muted>
+                Play a quick live game together
+              </T>
+            </View>
+            <T style={{ fontSize: 26, lineHeight: 32 }}>🎮</T>
+          </Row>
+        </Card>
+      )}
+      {wide ? (
+        <>
+          <View style={{ flexDirection: 'row', gap: space.lg, alignItems: 'flex-start' }}>
+            <View style={{ flex: 1.25, gap: space.lg }}>{thisWeek}</View>
+            <View style={{ flex: 1, gap: space.lg }}>
+              {badges}
+              {saving}
+            </View>
+          </View>
+          {more}
+        </>
+      ) : (
+        <>
+          {thisWeek}
+          {badges}
+          {more}
+          {saving}
+        </>
+      )}
     </ScrollView>
   );
 }

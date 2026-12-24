@@ -21,6 +21,7 @@ import { AlertHost } from '@/components/alert-host';
 import { AppLock } from '@/components/app-lock';
 import { Intro } from '@/components/intro';
 import { Oops } from '@/components/oops';
+import { formOptions, screenFrame } from '@/components/screen-frame';
 import { Shell } from '@/components/shell';
 import { installProblemReports, sendProblemReports } from '@/lib/crash-reports';
 import { onComputer } from '@/lib/device';
@@ -58,7 +59,7 @@ function Routes() {
   const linked = signedIn && !!partner;
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.page } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.page } }} screenLayout={screenFrame}>
       {/* Not signed in */}
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="welcome" />
@@ -76,9 +77,9 @@ function Routes() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="question" />
         <Stack.Screen name="settings" />
-        <Stack.Screen name="new-plan" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="new-memory" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="new-idea" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="new-plan" options={formOptions} />
+        <Stack.Screen name="new-memory" options={formOptions} />
+        <Stack.Screen name="new-idea" options={formOptions} />
         <Stack.Screen name="matches" />
         <Stack.Screen name="wyr" />
         <Stack.Screen name="quiz" />

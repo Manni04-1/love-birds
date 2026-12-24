@@ -7,6 +7,7 @@ import { Photo } from '@/components/photo';
 import type { ViewerPhoto } from '@/components/photo-viewer';
 import { Chip, Empty, Glyph, T } from '@/components/ui';
 import { parseISODate } from '@/lib/dates';
+import { useDesk } from '@/lib/desk';
 import { rightClick } from '@/lib/device';
 import { alpha, space, tabBarInset, useColors } from '@/lib/theme';
 
@@ -34,7 +35,6 @@ const SOURCES: { key: AlbumSource | 'all'; label: string }[] = [
   { key: 'chat', label: 'Chat' },
 ];
 
-const COLS = 3;
 const GAP = 3;
 
 /** The time now, for telling a double tap from two single ones. Only called from tap handlers. */
@@ -169,8 +169,11 @@ export function PhotoAlbum({
   // The album's own width: on a computer it's only part of the window.
   const [measured, setMeasured] = useState(0);
   const width = measured || window.width;
-  // Three tiles and two gaps fill the width exactly, so a row never spills onto the next line.
-  const size = Math.floor((width - space.lg * 2 - GAP * (COLS - 1)) / COLS);
+  const { wide } = useDesk();
+  // Three to a row on a phone, and as many as fit comfortably on a computer.
+  const cols = wide ? Math.max(5, Math.round(width / 210)) : 3;
+  // The tiles and the gaps between them fill the width exactly, so a row never spills onto the next line.
+  const size = Math.floor((width - space.lg * 2 - GAP * (cols - 1)) / cols);
   const tiles = useRef(new Map<string, ComponentRef<typeof View>>());
   const lastTap = useRef<{ key: string; at: number; timer: ReturnType<typeof setTimeout> | null }>({ key: '', at: 0, timer: null });
   const [menu, setMenu] = useState<{ photo: AlbumPhoto; index: number; anchor: Anchor; preview: ReactNode } | null>(null);
@@ -192,11 +195,11 @@ export function PhotoAlbum({
         out.push(s);
       }
       const row = s.data[s.data.length - 1];
-      if (row && row.items.length < COLS) row.items.push({ photo, index });
+      if (row && row.items.length < cols) row.items.push({ photo, index });
       else s.data.push({ key: photo.key, items: [{ photo, index }] });
     });
     return out;
-  }, [photos]);
+  }, [photos, cols]);
 
   /** One tap opens a photo; two quick taps give it a heart. */
   function tap(photo: AlbumPhoto, index: number) {

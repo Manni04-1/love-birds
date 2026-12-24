@@ -3,20 +3,21 @@ import { AppState } from 'react-native';
 
 import { supabase } from './supabase';
 
-/** How many of your partner's messages you haven't read yet. Updates live. */
-export function useUnreadCount(coupleId: string | undefined, userId: string | undefined): number {
-  const [count, setCount] = useState(0);
+/** How many of your partner's messages you haven't read yet, or null until they've been counted. Updates live. */
+export function useUnreadCount(coupleId: string | undefined, userId: string | undefined): number | null {
+  const [count, setCount] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     if (!coupleId || !userId) return;
-    const { count: n } = await supabase
+    const { count: n, error } = await supabase
       .from('messages')
       .select('id', { count: 'exact', head: true })
       .eq('couple_id', coupleId)
       .neq('sender_id', userId)
       .is('read_at', null)
       .is('unsent_at', null);
-    setCount(n ?? 0);
+    // Offline, the last count stands.
+    if (!error) setCount(n ?? 0);
   }, [coupleId, userId]);
 
   useEffect(() => {

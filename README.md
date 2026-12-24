@@ -80,10 +80,12 @@ The same app also runs in a browser at [manni04-1.github.io/love-birds](https://
 
 Open the address in Chrome or Edge, sign in with the same email and password as on your phone, and click the install icon at the right of the address bar to get it as its own window with an icon.
 
-- Enter sends a message and Shift+Enter starts a new line. Right-click does what holding does on a phone. The arrow keys move between photos.
+- Enter sends a message and Shift+Enter starts a new line. Right-click does what holding does on a phone. The arrow keys move between photos, turn pages in the memory book and pass or like date ideas. **Settings > Keyboard shortcuts** lists the rest.
+- Drop or paste photos into the chat to send them. Point at a message for reply, heart and more.
+- **Settings > Notifications** can show a pop-up when a message arrives while you're in another window. It only works while Love Birds is open.
 - **Settings > App lock** asks for a PIN when it opens, after you've been in another window for a while, and after five minutes without the mouse or keyboard. The PIN keeps people at your keyboard out of your chats. It isn't encryption, so on a computer you don't trust, sign out instead.
 - Signing out on a computer leaves your phone signed in.
-- Notifications, reminders, widgets, fingerprint unlock and the camera stay on the phone. Previews of links only load on the phone too.
+- Notifications while it's closed, reminders, widgets, fingerprint unlock and the camera stay on the phone. Previews of links only load on the phone too.
 
 The page is public, but it holds no chats or photos: those stay in Supabase behind your sign-in. To build it yourself, run `npm run build:web`.
 

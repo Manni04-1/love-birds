@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, ScrollView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 
 import { HeartShape, useReducedMotion } from '@/components/hero';
 import { Photo } from '@/components/photo';
 import { Glyph, Hand, Row, T } from '@/components/ui';
+import { useArrowKeys } from '@/lib/arrow-keys';
 import { longDate, parseISODate } from '@/lib/dates';
+import { useDesk } from '@/lib/desk';
 import type { MemoryComment } from '@/lib/memory-comments';
 import { radius, space, useColors } from '@/lib/theme';
 import type { Memory } from '@/lib/types';
@@ -54,6 +56,7 @@ const TURN_MS = 520;
 export function MemoryBook(props: Props) {
   const { memories, bottomInset } = props;
   const reduced = useReducedMotion();
+  const { wide } = useDesk();
   const pages: Page[] = [
     { kind: 'cover', key: 'cover' },
     ...[...memories].reverse().map((memory, i) => ({ kind: 'memory' as const, key: memory.id, memory, number: i + 1 })),
@@ -114,6 +117,9 @@ export function MemoryBook(props: Props) {
     setTurning(dir);
     finish(dir, true);
   }
+
+  // On a computer, the arrow keys turn the page.
+  useArrowKeys((dir) => go(dir === 'right' ? 'next' : 'prev'));
 
   function jump(to: number) {
     if (live.current.busy || live.current.turning) return;
@@ -178,7 +184,7 @@ export function MemoryBook(props: Props) {
   const memoryCount = pages.length - 2;
 
   return (
-    <View style={{ flex: 1, paddingHorizontal: space.lg, paddingBottom: bottomInset }}>
+    <View style={{ flex: 1, paddingHorizontal: space.lg, paddingBottom: bottomInset, ...(wide && { width: '100%', maxWidth: 1080, alignSelf: 'center' }) }}>
       <View style={{ flex: 1 }} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} {...pan.panHandlers}>
         {shown.map((i) => {
           const page = pages[i];
@@ -274,11 +280,12 @@ function Paper({ children, tint }: { children: ReactNode; tint?: string }) {
 
 function Cover({ myName, partnerName, togetherSince, memoryCount, onOpenBook, onNewest }: PageProps) {
   const c = useColors();
+  const { wide } = useDesk();
   const since = togetherSince ? parseISODate(togetherSince).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : null;
   return (
     <Paper tint={c.accent}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md }}>
-        <View style={{ borderWidth: 2, borderColor: 'rgba(255,255,255,0.55)', borderRadius: radius.lg, paddingVertical: space.xl, paddingHorizontal: space.lg, alignItems: 'center', gap: space.sm, alignSelf: 'stretch' }}>
+        <View style={{ borderWidth: 2, borderColor: 'rgba(255,255,255,0.55)', borderRadius: radius.lg, paddingVertical: space.xl, paddingHorizontal: space.lg, alignItems: 'center', gap: space.sm, alignSelf: wide ? 'center' : 'stretch', minWidth: wide ? 460 : undefined }}>
           <HeartShape size={54} color="rgba(255,255,255,0.9)" />
           <Hand size={34} color={c.onAccent} style={{ textAlign: 'center' }}>
             Our memory book
@@ -293,10 +300,10 @@ function Cover({ myName, partnerName, togetherSince, memoryCount, onOpenBook, on
           ) : null}
         </View>
         <T variant="small" color={c.onAccent} style={{ opacity: 0.85, textAlign: 'center' }}>
-          {memoryCount === 0 ? 'No pages yet. Add your first memory.' : `${memoryCount} ${memoryCount === 1 ? 'page' : 'pages'} of you two. Swipe to turn the page.`}
+          {memoryCount === 0 ? 'No pages yet. Add your first memory.' : `${memoryCount} ${memoryCount === 1 ? 'page' : 'pages'} of you two. ${wide ? 'The arrow keys turn the page.' : 'Swipe to turn the page.'}`}
         </T>
         {memoryCount > 0 ? (
-          <View style={{ gap: space.sm, alignSelf: 'stretch' }}>
+          <View style={{ gap: space.sm, alignSelf: wide ? 'center' : 'stretch', minWidth: wide ? 320 : undefined }}>
             <CoverButton label="Open the book" onPress={onOpenBook} solid />
             {memoryCount > 1 ? <CoverButton label="Go to the newest page" onPress={onNewest} /> : null}
           </View>
@@ -387,6 +394,10 @@ function Tape({ color, side }: { color: string; side: 'left' | 'right' }) {
 }
 
 function MemoryPage({ memory: m, number, userId, partnerName, comments, commentsReady, onOpenPhoto, onToggleLove, onLongPressPage, onEdit, onComment, onDeleteComment, myName }: PageProps & { memory: Memory; number: number }) {
+  const { wide, room } = useDesk();
+  const window = useWindowDimensions();
+  // The photo gets about half the page, and never so much that you'd have to scroll to see all of it.
+  const pictureRoom = Math.min(room * 0.46, window.height - 340);
   const c = useColors();
   const tilt = number % 2 ? '-2.2deg' : '1.8deg';
   const tape = PAPER.tape[number % PAPER.tape.length];
@@ -397,9 +408,133 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
   const doodle = (k: number) => PAPER.doodles[(number + k) % PAPER.doodles.length];
   const by = m.created_by === userId ? 'Added by you' : `Added by ${partnerName}`;
 
+  const picture = (
+    <Pressable onLongPress={() => onLongPressPage(m)} delayLongPress={500} style={{ alignItems: 'center', paddingTop: space.sm }}>
+      {m.photo_path ? (
+        <Pressable
+          onPress={() => onOpenPhoto(m)}
+          onLongPress={() => onLongPressPage(m)}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={`Open photo: ${m.caption}`}
+          style={{
+            backgroundColor: PAPER.polaroid,
+            padding: 10,
+            paddingBottom: 14,
+            width: '92%',
+            transform: [{ rotate: tilt }],
+            shadowColor: '#000',
+            shadowOpacity: 0.22,
+            shadowRadius: 6,
+            shadowOffset: { width: 1, height: 3 },
+            elevation: 3,
+          }}>
+          <Tape color={tape} side="left" />
+          <Tape color={tape2} side="right" />
+          <Photo path={m.photo_path} style={{ width: '100%', aspectRatio: 1 }} label={m.caption} />
+          <Hand size={20} color={PAPER.ink} style={{ textAlign: 'center', marginTop: 10 }} numberOfLines={4}>
+            {m.caption}
+          </Hand>
+        </Pressable>
+      ) : (
+        <View style={{ backgroundColor: PAPER.polaroid, padding: space.lg, width: '88%', transform: [{ rotate: tilt }], alignItems: 'center', gap: space.sm, elevation: 2, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 5, shadowOffset: { width: 1, height: 2 } }}>
+          <Tape color={tape} side="left" />
+          <T style={{ fontSize: 44, lineHeight: 54 }}>💞</T>
+          <Hand size={22} color={PAPER.ink} style={{ textAlign: 'center' }}>
+            {m.caption}
+          </Hand>
+        </View>
+      )}
+    </Pressable>
+  );
+  const words = (
+    <>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', marginTop: space.xs }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          {m.place ? (
+            <Hand size={17} color={PAPER.ink}>
+              {`📍 ${m.place}`}
+            </Hand>
+          ) : null}
+          <Hand size={15} color={PAPER.muted}>
+            {by}
+          </Hand>
+          {m.created_by === userId ? (
+            <Pressable
+              onPress={() => onEdit(m)}
+              accessibilityRole="button"
+              accessibilityLabel="Edit this memory"
+              hitSlop={8}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 4, paddingVertical: 6, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
+              <Glyph name="edit" color={PAPER.ink} size={15} />
+              <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
+                Edit
+              </T>
+            </Pressable>
+          ) : null}
+        </View>
+        <Pressable
+          onPress={() => onToggleLove(m)}
+          accessibilityRole="button"
+          accessibilityLabel={loved ? 'Remove your love' : 'Love this memory'}
+          accessibilityState={{ selected: loved }}
+          hitSlop={6}
+          style={{ alignItems: 'center', transform: [{ rotate: '-6deg' }] }}>
+          <View style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: loved ? c.accent : PAPER.muted, alignItems: 'center', justifyContent: 'center' }}>
+            <Glyph name={loved ? 'heart' : 'heartOutline'} color={loved ? c.accent : PAPER.muted} size={26} />
+          </View>
+          <Hand size={13} color={loved ? c.accent : PAPER.muted}>
+            {loved ? 'Loved' : 'Love'}
+          </Hand>
+        </Pressable>
+      </Row>
+      {partnerLoved ? (
+        <Hand size={16} color={c.accent}>
+          {`${partnerName} loved this ♥`}
+        </Hand>
+      ) : null}
+
+      {commentsReady ? (
+        <View style={{ gap: space.sm, marginTop: space.xs }}>
+          <View style={{ height: 1, backgroundColor: PAPER.line }} />
+          <Hand size={18} color={PAPER.ink}>
+            {list.length ? 'Notes in the margin' : 'No notes on this page yet'}
+          </Hand>
+          {list.map((cm) => {
+            const mine = cm.user_id === userId;
+            return (
+              <Pressable
+                key={cm.id}
+                onLongPress={mine ? () => onDeleteComment(cm) : undefined}
+                accessibilityLabel={`${mine ? myName : partnerName} wrote: ${cm.body}`}
+                accessibilityHint={mine ? 'Hold to delete your comment' : undefined}
+                style={{ borderBottomWidth: 1, borderBottomColor: PAPER.line, paddingBottom: 6 }}>
+                <Hand size={17} color={PAPER.ink}>
+                  <Hand size={17} color={mine ? PAPER.muted : c.accent}>
+                    {mine ? 'You' : partnerName}:{' '}
+                  </Hand>
+                  {cm.body}
+                </Hand>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            onPress={() => onComment(m)}
+            accessibilityRole="button"
+            // Full width: on Android a bold label in a shrink-to-fit pill got cut off ("Write a").
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'stretch', paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
+            <Glyph name="edit" color={PAPER.ink} size={16} />
+            <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
+              Write a comment
+            </T>
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <Paper>
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.md, gap: space.md }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.md, gap: space.md, ...(wide && { flexGrow: 1, justifyContent: 'space-between' }) }} showsVerticalScrollIndicator={false}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Hand size={16} color={PAPER.muted}>
             {longDate(m.happened_on)}
@@ -409,124 +544,18 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
           </Hand>
         </Row>
 
-        <Pressable onLongPress={() => onLongPressPage(m)} delayLongPress={500} style={{ alignItems: 'center', paddingTop: space.sm }}>
-          {m.photo_path ? (
-            <Pressable
-              onPress={() => onOpenPhoto(m)}
-              onLongPress={() => onLongPressPage(m)}
-              accessibilityRole="imagebutton"
-              accessibilityLabel={`Open photo: ${m.caption}`}
-              style={{
-                backgroundColor: PAPER.polaroid,
-                padding: 10,
-                paddingBottom: 14,
-                width: '92%',
-                transform: [{ rotate: tilt }],
-                shadowColor: '#000',
-                shadowOpacity: 0.22,
-                shadowRadius: 6,
-                shadowOffset: { width: 1, height: 3 },
-                elevation: 3,
-              }}>
-              <Tape color={tape} side="left" />
-              <Tape color={tape2} side="right" />
-              <Photo path={m.photo_path} style={{ width: '100%', aspectRatio: 1 }} label={m.caption} />
-              <Hand size={20} color={PAPER.ink} style={{ textAlign: 'center', marginTop: 10 }} numberOfLines={4}>
-                {m.caption}
-              </Hand>
-            </Pressable>
-          ) : (
-            <View style={{ backgroundColor: PAPER.polaroid, padding: space.lg, width: '88%', transform: [{ rotate: tilt }], alignItems: 'center', gap: space.sm, elevation: 2, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 5, shadowOffset: { width: 1, height: 2 } }}>
-              <Tape color={tape} side="left" />
-              <T style={{ fontSize: 44, lineHeight: 54 }}>💞</T>
-              <Hand size={22} color={PAPER.ink} style={{ textAlign: 'center' }}>
-                {m.caption}
-              </Hand>
-            </View>
-          )}
-        </Pressable>
-
-        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', marginTop: space.xs }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            {m.place ? (
-              <Hand size={17} color={PAPER.ink}>
-                {`📍 ${m.place}`}
-              </Hand>
-            ) : null}
-            <Hand size={15} color={PAPER.muted}>
-              {by}
-            </Hand>
-            {m.created_by === userId ? (
-              <Pressable
-                onPress={() => onEdit(m)}
-                accessibilityRole="button"
-                accessibilityLabel="Edit this memory"
-                hitSlop={8}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 4, paddingVertical: 6, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
-                <Glyph name="edit" color={PAPER.ink} size={15} />
-                <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
-                  Edit
-                </T>
-              </Pressable>
-            ) : null}
+        {wide ? (
+          // An open book on a computer: the photo on one side, the words on the other.
+          <View style={{ flexDirection: 'row', gap: space.xl, alignItems: 'center' }}>
+            <View style={{ width: Math.min(500, pictureRoom), alignSelf: 'flex-start' }}>{picture}</View>
+            <View style={{ flex: 1, gap: space.md }}>{words}</View>
           </View>
-          <Pressable
-            onPress={() => onToggleLove(m)}
-            accessibilityRole="button"
-            accessibilityLabel={loved ? 'Remove your love' : 'Love this memory'}
-            accessibilityState={{ selected: loved }}
-            hitSlop={6}
-            style={{ alignItems: 'center', transform: [{ rotate: '-6deg' }] }}>
-            <View style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: loved ? c.accent : PAPER.muted, alignItems: 'center', justifyContent: 'center' }}>
-              <Glyph name={loved ? 'heart' : 'heartOutline'} color={loved ? c.accent : PAPER.muted} size={26} />
-            </View>
-            <Hand size={13} color={loved ? c.accent : PAPER.muted}>
-              {loved ? 'Loved' : 'Love'}
-            </Hand>
-          </Pressable>
-        </Row>
-        {partnerLoved ? (
-          <Hand size={16} color={c.accent}>
-            {`${partnerName} loved this ♥`}
-          </Hand>
-        ) : null}
-
-        {commentsReady ? (
-          <View style={{ gap: space.sm, marginTop: space.xs }}>
-            <View style={{ height: 1, backgroundColor: PAPER.line }} />
-            <Hand size={18} color={PAPER.ink}>
-              {list.length ? 'Notes in the margin' : 'No notes on this page yet'}
-            </Hand>
-            {list.map((cm) => {
-              const mine = cm.user_id === userId;
-              return (
-                <Pressable
-                  key={cm.id}
-                  onLongPress={mine ? () => onDeleteComment(cm) : undefined}
-                  accessibilityLabel={`${mine ? myName : partnerName} wrote: ${cm.body}`}
-                  accessibilityHint={mine ? 'Hold to delete your comment' : undefined}
-                  style={{ borderBottomWidth: 1, borderBottomColor: PAPER.line, paddingBottom: 6 }}>
-                  <Hand size={17} color={PAPER.ink}>
-                    <Hand size={17} color={mine ? PAPER.muted : c.accent}>
-                      {mine ? 'You' : partnerName}:{' '}
-                    </Hand>
-                    {cm.body}
-                  </Hand>
-                </Pressable>
-              );
-            })}
-            <Pressable
-              onPress={() => onComment(m)}
-              accessibilityRole="button"
-              // Full width: on Android a bold label in a shrink-to-fit pill got cut off ("Write a").
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'stretch', paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.5, borderColor: PAPER.edge, backgroundColor: pressed ? PAPER.edge : 'transparent' })}>
-              <Glyph name="edit" color={PAPER.ink} size={16} />
-              <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
-                Write a comment
-              </T>
-            </Pressable>
-          </View>
-        ) : null}
+        ) : (
+          <>
+            {picture}
+            {words}
+          </>
+        )}
 
         <Row style={{ justifyContent: 'space-between', opacity: 0.35, paddingTop: space.sm }}>
           <Hand size={22} color={PAPER.muted}>

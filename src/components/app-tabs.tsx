@@ -8,7 +8,7 @@ import { useUnreadCount } from '@/lib/unread';
 export function AppTabs() {
   const c = useColors();
   const ctx = useCouple();
-  const unread = useUnreadCount(ctx?.couple.id, ctx?.userId);
+  const unread = useUnreadCount(ctx?.couple.id, ctx?.userId) ?? 0;
   return (
     <NativeTabs
       backgroundColor={c.surface}
