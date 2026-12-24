@@ -331,6 +331,11 @@ export function mix(a: string, b: string, t: number): string {
   return `#${out.join('')}`;
 }
 
+/** The one soft shadow every card has. On dark themes the lighter surface does that work, so it's only a hint. */
+export function cardShadow(c: Colors): string {
+  return `0px 2px 10px ${alpha(mix(c.ink, '#000000', 0.5), 0.07)}`;
+}
+
 /* Fonts ------------------------------------------------------------------ */
 
 let customFonts = false;

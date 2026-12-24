@@ -654,6 +654,38 @@ const SCENES: Record<ThemeName, (p: SceneProps) => ReactNode> = {
   roo: RooScene,
 };
 
+const FIREFLIES: [string, number, number, number, number][] = [
+  ['7%', 0.34, 5, 0, 6400], ['18%', 0.6, 4, 1300, 7600], ['27%', 0.16, 3, 2600, 5800], ['39%', 0.72, 4, 700, 8200], ['58%', 0.12, 4, 1900, 6900],
+  ['70%', 0.66, 5, 400, 7300], ['80%', 0.28, 3, 3100, 6100], ['91%', 0.5, 4, 1500, 7900],
+];
+
+function Firefly({ x, y, size, delay, duration, reduced }: { x: string; y: number; size: number; delay: number; duration: number; reduced: boolean }) {
+  const t = useLoop(duration, delay, reduced);
+  const opacity = t.interpolate({ inputRange: [0, 0.2, 0.45, 0.6, 0.85, 1], outputRange: [0, 0.95, 0.35, 1, 0.5, 0] });
+  const translateX = t.interpolate({ inputRange: [0, 0.3, 0.6, 1], outputRange: [0, 16, 4, 24] });
+  const translateY = t.interpolate({ inputRange: [0, 0.4, 0.7, 1], outputRange: [0, -18, -12, -34] });
+  return (
+    <Animated.View
+      style={[
+        abs(x, y),
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: '#FFF1A8', boxShadow: '0px 0px 8px 3px rgba(255,214,94,0.75)', opacity: reduced ? 0.6 : opacity, transform: [{ translateX }, { translateY }] },
+      ]}
+    />
+  );
+}
+
+/** Fireflies wandering over a scene, whichever theme it is. */
+export function Fireflies({ height }: { height: number }) {
+  const reduced = useReducedMotion();
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {FIREFLIES.map(([x, y, size, delay, duration]) => (
+        <Firefly key={x} x={x} y={y * height} size={size} delay={delay} duration={duration} reduced={reduced} />
+      ))}
+    </View>
+  );
+}
+
 /** Text colour that reads well on each scene. */
 export function heroInk(theme: ThemeName, dark: boolean): { ink: string; soft: string; shadow: string } {
   const lightSky = !dark && (theme === 'meadow' || theme === 'diani');

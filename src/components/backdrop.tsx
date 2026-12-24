@@ -412,7 +412,8 @@ export function ThemeBackdrop({ theme: forced }: { theme?: ThemeName }) {
         const { width, height } = e.nativeEvent.layout;
         if (width > 0 && height > 0 && (Math.round(width) !== Math.round(w) || Math.round(height) !== Math.round(h))) setSize({ w: width, h: height });
       }}>
-      <Svg width={w} height={h}>
+      {/* Kept faint, so the cards in front are what you notice. */}
+      <Svg width={w} height={h} opacity={0.6}>
         <Draw w={w} h={h} dark={dark} c={c} id={id} />
       </Svg>
     </View>

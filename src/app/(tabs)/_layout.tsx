@@ -6,6 +6,7 @@ import { AppTabs } from '@/components/app-tabs';
 import { FloatingHearts } from '@/components/floating-hearts';
 import { ListenTogether } from '@/components/listen-together';
 import { Oops } from '@/components/oops';
+import { SurpriseHost } from '@/components/surprises';
 import { addDays, today } from '@/lib/dates';
 import { useClearNotifications, useNotificationSetup, useNotificationTaps, useReminders } from '@/lib/notifications';
 import { RoomProvider, useRoom } from '@/lib/room';
@@ -19,7 +20,7 @@ export const ErrorBoundary = Oops;
 
 /**
  * Hearts (or a reaction) your partner sends float up whichever tab you're on. Listening together
- * opens over any screen too.
+ * opens over any screen too, and so do little surprises.
  */
 function Hearts({ children }: { children: ReactNode }) {
   const { hearts, heartsEmoji } = useRoom();
@@ -28,6 +29,7 @@ function Hearts({ children }: { children: ReactNode }) {
       {children}
       <FloatingHearts burst={hearts} emoji={heartsEmoji} />
       <ListenTogether />
+      <SurpriseHost />
     </View>
   );
 }

@@ -78,6 +78,7 @@ const ALL_DAYS = { p_from: '2000-01-01', p_to: '2999-12-31' };
 const CALLS: { key: string; fn: string; args?: Record<string, string> }[] = [
   { key: 'answers', fn: 'get_answers', args: ALL_DAYS },
   { key: 'letters', fn: 'get_letters' },
+  { key: 'love_jar', fn: 'get_jar' },
   { key: 'checkins', fn: 'get_checkins', args: ALL_DAYS },
   { key: 'daily_photos', fn: 'get_daily_photos', args: ALL_DAYS },
   { key: 'game_answers_wyr', fn: 'get_game_answers', args: { p_game: 'wyr' } },

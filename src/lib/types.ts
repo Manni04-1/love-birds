@@ -155,7 +155,10 @@ export type Memory = {
   memory_loves?: { user_id: string }[];
 };
 
-export type Question = { id: number; text: string };
+/** category is the theme of a themed day's question, once love-jar.sql has run. The everyday ones have none. */
+export type Question = { id: number; text: string; category?: QuestionCategory | null };
+
+export type QuestionCategory = 'fun' | 'deep' | 'flirty' | 'intimate';
 
 export type Answer = {
   day: string;
@@ -269,7 +272,14 @@ export type Coupon = {
   redeemed_at: string | null;
   done_at: string | null;
   created_at: string;
+  /** Turned up on its own, from Love Birds. Missing until love-jar.sql has run. */
+  surprise?: boolean;
 };
+
+export type JarKind = 'reason' | 'compliment' | 'memory' | 'message';
+
+/** A note in the Love Jar. kind and body stay null on your partner's until you pull it out. */
+export type JarNote = { id: string; from_user: string; kind: JarKind | null; body: string | null; opened_at: string | null; created_at: string };
 
 export type Fund = {
   id: string;

@@ -10,7 +10,7 @@ import { Alert } from '@/lib/alert';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
 import { go } from '@/lib/go';
 import { refreshQuestionReminder } from '@/lib/notifications';
-import { useQuestions, type DayAnswers } from '@/lib/questions';
+import { CATEGORY, useQuestions, type DayAnswers } from '@/lib/questions';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { space, useColors } from '@/lib/theme';
@@ -114,7 +114,10 @@ export default function QuestionScreen() {
           </T>
         </Row>
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
-          <T variant="eyebrow">{todayLabel}</T>
+          <T variant="eyebrow">
+            {todayLabel}
+            {q?.question?.category ? ` · ${CATEGORY[q.question.category].emoji} ${CATEGORY[q.question.category].label}` : ''}
+          </T>
           <T variant="title">{q?.question?.text ?? 'Loading…'}</T>
 
           {q && !q.mine && (

@@ -26,7 +26,7 @@ import { parseISODate, shortDate, timeLabel, toISODate, toTimeString } from '@/l
 import { animalEmoji } from '@/content/animals';
 import { onComputer } from '@/lib/device';
 import { useSession } from '@/lib/session';
-import { fontFor, radius, space, useColors, useFontName } from '@/lib/theme';
+import { cardShadow, fontFor, radius, space, useColors, useFontName } from '@/lib/theme';
 
 /* Text ------------------------------------------------------------------- */
 
@@ -125,7 +125,7 @@ export function Card({
   const hold = useContext(HoldContext);
   const bg = tone === 'accent' ? c.accent : tone === 'soft' ? c.accentSoft : c.surface;
   const border = tone === 'plain' ? c.line : 'transparent';
-  const base: ViewStyle = { backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: 6 };
+  const base: ViewStyle = { backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: 6, boxShadow: tone === 'plain' ? cardShadow(c) : undefined };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
     <Pressable
@@ -154,6 +154,7 @@ export function Button({
   disabled,
   style,
   icon,
+  size = 'normal',
 }: {
   title: string;
   onPress?: () => void;
@@ -162,6 +163,8 @@ export function Button({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   icon?: ReactNode;
+  /** small is for buttons inside cards and lists. */
+  size?: 'normal' | 'small';
 }) {
   const c = useColors();
   const look: Record<string, { bg: string; fg: string; border: string }> = {
@@ -181,7 +184,8 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: l.bg, borderColor: l.border, opacity: disabled ? 0.5 : 1 },
-        pressed && !off && { transform: [{ scale: 0.98 }] },
+        size === 'small' && styles.buttonSmall,
+        pressed && !off && { opacity: 0.85, transform: [{ scale: 0.98 }] },
         style,
       ]}>
       {loading ? (
@@ -539,6 +543,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  buttonSmall: { minHeight: 42, paddingHorizontal: space.lg, borderRadius: radius.sm },
   iconButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 50, borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, fontSize: 16 },
 });
