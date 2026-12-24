@@ -8,6 +8,7 @@ import { BackHeader } from '@/components/game-ui';
 import { Button, Chip, DateField, ErrorText, Field, Glyph, Row, Sheet, T } from '@/components/ui';
 import { STORY_IDEAS } from '@/content/story';
 import { addDays, daysBetween, longDate, parseISODate, today } from '@/lib/dates';
+import { switchKnob } from '@/lib/device';
 import { useCouple } from '@/lib/session';
 import { specialDays } from '@/lib/special-days';
 import { useMilestones } from '@/lib/story';
@@ -225,7 +226,7 @@ export default function OurStory() {
                 value={draft.yearly}
                 onValueChange={(v) => setDraft({ ...draft, yearly: v })}
                 trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface}
+                thumbColor={c.surface} {...switchKnob(c.surface)}
                 accessibilityLabel="Remember it every year"
               />
             </Row>

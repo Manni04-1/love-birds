@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HeartShape, usePulse, useReducedMotion } from '@/components/hero';
 import { Photo } from '@/components/photo';
-import { Button, ErrorText, Field, Glyph, HoldContext, Row, T } from '@/components/ui';
+import { Button, ErrorText, Field, Glyph, HoldContext, Row, T, sheetWidth, SideDim } from '@/components/ui';
 import { MOODS } from '@/content/moods';
 import { heartbeat, type Mood } from '@/lib/daily';
+import { onComputer } from '@/lib/device';
 import { friendlyError } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';
 
@@ -266,11 +267,13 @@ export function MoodPicker({ open, current, onClose, onSave }: { open: boolean; 
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       {/* Padding works on both phones now that the app draws edge to edge, so the sheet rides up above the keyboard. */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <Pressable style={{ flex: 1, minHeight: insets.top + space.lg, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
+        {onComputer && <SideDim onPress={onClose} />}
+        <Pressable style={{ flex: 1, minHeight: insets.top + space.lg, backgroundColor: onComputer ? undefined : 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
         <View
           style={{
             flexShrink: 1,
             backgroundColor: c.page,
+            ...sheetWidth,
             borderTopLeftRadius: radius.xl,
             borderTopRightRadius: radius.xl,
             padding: space.lg,

@@ -1,12 +1,13 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { FloatingHearts } from '@/components/floating-hearts';
 import { BackHeader } from '@/components/game-ui';
 import { Button, Card, Chip, ErrorText, Field, Glyph, ProgressBar, Row, Sheet, T } from '@/components/ui';
+import { Alert } from '@/lib/alert';
 import { dayLabel, toISODate } from '@/lib/dates';
 import { digits, fundTotals, ksh, loadFunds } from '@/lib/funds';
 import { useCouple } from '@/lib/session';

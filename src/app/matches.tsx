@@ -1,12 +1,13 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { IdeaTags, planIdea } from '@/components/date-ideas';
 import { Button, Empty, ErrorText, Glyph, IconButton, Row, T } from '@/components/ui';
 import { categoryInfo } from '@/content/ideas';
+import { Alert } from '@/lib/alert';
 import { dayLabel, shortDate, timeLabel, toISODate, today } from '@/lib/dates';
 import { go } from '@/lib/go';
 import { useCouple } from '@/lib/session';

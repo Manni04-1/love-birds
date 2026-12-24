@@ -1,0 +1,83 @@
+name: Computer version
+
+# Builds Love Birds for computers and publishes it at https://manni04-1.github.io/love-birds/.
+# - Every pull request: builds it to check it still works.
+# - Every push to main: builds and publishes it. A window that's already open offers to reload.
+#
+# Publishing needs GitHub Pages switched on once: Settings > Pages > Build and deployment > Source:
+# GitHub Actions. Until then, this only builds.
+#
+# The page itself is public, but it holds no chats or photos. Those stay in Supabase, behind your sign-in,
+# exactly as they do for the phone app.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      pages: ${{ steps.pages.outputs.on }}
+    env:
+      # The same project as the phone app. See android.yml.
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://brijfdeciwhlankmoeet.supabase.co' }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || 'sb_publishable_NTHyyalfG8dmPtYJ93Uz9Q_zjl7CRLt' }}
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build
+        run: npm run build:web
+
+      - name: Is GitHub Pages switched on?
+        id: pages
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Not published: switch on GitHub Pages under Settings > Pages, with GitHub Actions as the source, then run this again."
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.pages.outputs.on == 'true'
+        with:
+          path: dist
+
+  publish:
+    needs: build
+    if: needs.build.outputs.pages == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

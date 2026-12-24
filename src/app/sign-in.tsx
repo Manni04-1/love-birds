@@ -5,13 +5,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { Button, Card, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
+import { onComputer } from '@/lib/device';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { space, useColors } from '@/lib/theme';
 
 export default function SignIn() {
   const c = useColors();
   const params = useLocalSearchParams<{ mode?: string }>();
-  const [mode, setMode] = useState<'signup' | 'signin'>(params.mode === 'signin' ? 'signin' : 'signup');
+  // On a computer this is the first screen, and most people already have their account from their phone.
+  const [mode, setMode] = useState<'signup' | 'signin'>(params.mode === 'signin' || (onComputer && !params.mode) ? 'signin' : 'signup');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

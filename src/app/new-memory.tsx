@@ -8,6 +8,7 @@ import { ThemeBackdrop } from '@/components/backdrop';
 import { Photo } from '@/components/photo';
 import { Button, DateField, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
 import { toISODate, today } from '@/lib/dates';
+import { onComputer } from '@/lib/device';
 import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -163,8 +164,8 @@ function MemoryForm({ memory }: { memory?: Memory }) {
             )}
           </Pressable>
           <Row gap={space.sm}>
-            <Button style={{ flex: 1 }} title="Camera" variant="outline" icon={<Glyph name="camera" color={c.ink} size={18} />} onPress={() => choose('camera')} />
-            <Button style={{ flex: 1 }} title="Gallery" variant="outline" icon={<Glyph name="photo" color={c.ink} size={18} />} onPress={() => choose('gallery')} />
+            {!onComputer && <Button style={{ flex: 1 }} title="Camera" variant="outline" icon={<Glyph name="camera" color={c.ink} size={18} />} onPress={() => choose('camera')} />}
+            <Button style={{ flex: 1 }} title={onComputer ? 'Choose a photo' : 'Gallery'} variant="outline" icon={<Glyph name="photo" color={c.ink} size={18} />} onPress={() => choose('gallery')} />
           </Row>
           {memory && hasPhoto && (
             <Button

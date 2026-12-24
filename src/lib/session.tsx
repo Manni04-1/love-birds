@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { clearWidgets } from '@/widgets/sync';
 
+import { onComputer } from './device';
 import { clearLock } from './lock';
 import { forgetThisPhone } from './notifications';
 import { supabase } from './supabase';
@@ -82,7 +83,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (userId) await forgetThisPhone(userId).catch(() => {});
     // The lock belongs to the account on this phone, so the next person to sign in starts without it.
     await clearLock().catch(() => {});
-    await supabase.auth.signOut();
+    // Signing out on a computer leaves your phone signed in.
+    await supabase.auth.signOut({ scope: onComputer ? 'local' : 'global' });
     // Home-screen widgets stop showing your names and plans.
     await clearWidgets().catch(() => {});
   }, [userId]);

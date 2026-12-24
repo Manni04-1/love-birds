@@ -13,6 +13,7 @@ import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { Avatar, Button, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
 import { likeDailyPhoto, saveDailyPhoto, useDailyPhotos, type DailyPhoto } from '@/lib/daily';
 import { dayLabel, today } from '@/lib/dates';
+import { onComputer } from '@/lib/device';
 import { go } from '@/lib/go';
 import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { useCouple } from '@/lib/session';
@@ -263,9 +264,10 @@ export default function PhotoOfTheDay() {
               <Pressable
                 onPress={() => choose('camera')}
                 accessibilityRole="button"
-                accessibilityLabel={picked ? 'Take a different photo' : 'Take a photo'}
+                accessibilityLabel={onComputer ? 'Choose a photo' : picked ? 'Take a different photo' : 'Take a photo'}
                 style={{
                   aspectRatio: 1,
+                  ...(onComputer ? { width: '100%', maxWidth: 420, alignSelf: 'center' } : {}),
                   borderRadius: radius.lg,
                   borderWidth: 1.5,
                   borderStyle: picked ? 'solid' : 'dashed',
@@ -282,14 +284,14 @@ export default function PhotoOfTheDay() {
                   <>
                     <T style={{ fontSize: 44, lineHeight: 54 }}>📸</T>
                     <T muted style={{ fontWeight: '700' }}>
-                      Tap to take a photo
+                      {onComputer ? 'Click to choose a photo' : 'Tap to take a photo'}
                     </T>
                   </>
                 )}
               </Pressable>
               <Row gap={space.sm}>
-                <Button style={{ flex: 1 }} title="Camera" variant="outline" icon={<Glyph name="camera" color={c.ink} size={18} />} onPress={() => choose('camera')} />
-                <Button style={{ flex: 1 }} title="Gallery" variant="outline" icon={<Glyph name="photo" color={c.ink} size={18} />} onPress={() => choose('gallery')} />
+                {!onComputer && <Button style={{ flex: 1 }} title="Camera" variant="outline" icon={<Glyph name="camera" color={c.ink} size={18} />} onPress={() => choose('camera')} />}
+                <Button style={{ flex: 1 }} title={onComputer ? 'Choose a photo' : 'Gallery'} variant="outline" icon={<Glyph name="photo" color={c.ink} size={18} />} onPress={() => choose('gallery')} />
               </Row>
               <Field label="Caption (optional)" value={caption} onChangeText={setCaption} maxLength={140} placeholder="e.g. Chai break thinking of you" />
               <ErrorText>{error}</ErrorText>

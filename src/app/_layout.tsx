@@ -17,10 +17,13 @@ import { useEffect, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { AlertHost } from '@/components/alert-host';
 import { AppLock } from '@/components/app-lock';
 import { Intro } from '@/components/intro';
 import { Oops } from '@/components/oops';
+import { Shell } from '@/components/shell';
 import { installProblemReports, sendProblemReports } from '@/lib/crash-reports';
+import { onComputer } from '@/lib/device';
 import { SessionProvider, useSession } from '@/lib/session';
 import { FontNameProvider, isFontName, isThemeName, setCustomFonts, ThemeNameProvider, useColors } from '@/lib/theme';
 import { useAppUpdates } from '@/lib/updates';
@@ -30,6 +33,9 @@ installProblemReports();
 
 /** If a screen breaks, say so and offer to try again, instead of the app closing. */
 export const ErrorBoundary = Oops;
+
+/** Reloading a page on a computer still leaves the tabs underneath, so Back has somewhere to go. */
+export const unstable_settings = onComputer ? { initialRouteName: '(tabs)' } : {};
 
 function Routes() {
   const { ready, session, partner, couple } = useSession();
@@ -135,8 +141,11 @@ export default function RootLayout() {
           <Themed>
             <StatusBar style="auto" />
             <AppLock>
-              <Routes />
+              <Shell>
+                <Routes />
+              </Shell>
             </AppLock>
+            <AlertHost />
             <Intro />
           </Themed>
         </SessionProvider>

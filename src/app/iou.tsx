@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DUO, hasArt } from '@/components/animal-art';
@@ -13,7 +13,9 @@ import { dailies, IouJar } from '@/components/iou';
 import { Button, Card, ErrorText, Field, Glyph, Row, Sheet, T } from '@/components/ui';
 import { animalEmoji } from '@/content/animals';
 import { FORFEITS } from '@/content/forfeits';
+import { Alert } from '@/lib/alert';
 import { parseISODate } from '@/lib/dates';
+import { onComputer } from '@/lib/device';
 import { dayName, daysLeft, forgiveIous, giveForfeit, kindInfo, payIou, useIous, type Slip } from '@/lib/iou';
 import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { loadQuestions, questionFor } from '@/lib/questions';
@@ -163,7 +165,7 @@ function PaySheet({ slip, onClose, onPaid }: { slip: Slip | null; onClose: () =>
               </T>
             )}
             <Row gap={space.sm}>
-              <Button title="Take one" variant="outline" onPress={() => choose('camera')} style={{ flex: 1 }} />
+              {!onComputer && <Button title="Take one" variant="outline" onPress={() => choose('camera')} style={{ flex: 1 }} />}
               <Button title={photo ? 'Pick another' : 'Pick a photo'} variant="outline" onPress={() => choose('library')} style={{ flex: 1 }} />
             </Row>
             {photo ? <Field label="Caption (optional)" value={caption} onChangeText={setCaption} maxLength={140} /> : null}
