@@ -1,17 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Animated, AppState, BackHandler, Modal, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, AppState, BackHandler, Modal, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { LoveBirdsMark } from '@/components/mark';
 import { Glyph, Row, T } from '@/components/ui';
+import { Alert } from '@/lib/alert';
+import { deviceWord, onComputer } from '@/lib/device';
 import {
   biometricsAvailable,
   checkPin,
   clearLock,
   leftOnPurpose,
   lockedOutUntil,
-  lockSupported,
   PIN_LENGTH,
   readLock,
   setBiometrics,
@@ -22,17 +23,21 @@ import {
 import { useSession } from '@/lib/session';
 import { space, useColors } from '@/lib/theme';
 
+/** On a computer, how long without the mouse or keyboard before it locks. */
+const IDLE_MS = 5 * 60_000;
+
 const OFF: LockSettings = { on: false, biometrics: false, after: 0 };
 
-const LockContext = createContext<{ settings: LockSettings; reload: () => Promise<void>; unlocked: boolean }>({
+const LockContext = createContext<{ settings: LockSettings; reload: () => Promise<void>; unlocked: boolean; lockNow: () => void }>({
   settings: OFF,
   reload: async () => {},
   unlocked: true,
+  lockNow: () => {},
 });
 
 /**
  * The lock's settings on this phone, a way to re-read them after changing them, and whether
- * you're past the lock screen (always, when the lock is off).
+ * you're past the lock screen (always, when the lock is off). lockNow shows the lock screen right away.
  */
 export function useAppLock() {
   return useContext(LockContext);
@@ -102,6 +107,24 @@ export function PinPad({
       Animated.sequence([10, -10, 7, -7, 0].map((x) => Animated.timing(shake, { toValue: x, duration: 55, useNativeDriver: true }))).start();
     }
   }
+
+  // On a computer you can type the PIN too.
+  const typed = useRef(press);
+  useEffect(() => {
+    typed.current = press;
+  });
+  useEffect(() => {
+    if (!onComputer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) typed.current(e.key);
+      else if (e.key === 'Backspace') typed.current('del');
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const message = wait > 0 ? `Too many tries. Try again in ${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}` : error || note || ' ';
 
@@ -307,7 +330,7 @@ export function PinSetup({ task, onClose }: { task: PinTask | null; onClose: () 
           <PinPad
             key={step}
             title={STEP_TITLE[step]}
-            note={notice || (step === 'new' ? 'You\'ll use it to open Love Birds on this phone.' : step === 'confirm' ? 'Just to be sure.' : undefined)}
+            note={notice || (step === 'new' ? `You'll use it to open Love Birds on this ${deviceWord}.` : step === 'confirm' ? 'Just to be sure.' : undefined)}
             onDone={done}
             waitUntil={waitUntil}
           />
@@ -328,8 +351,8 @@ export function AppLock({ children }: { children: ReactNode }) {
   const background = useLockBackground();
   const { session } = useSession();
   const userId = session?.user.id;
-  const [settings, setSettings] = useState<LockSettings | null>(lockSupported ? null : OFF);
-  const [locked, setLocked] = useState(lockSupported);
+  const [settings, setSettings] = useState<LockSettings | null>(null);
+  const [locked, setLocked] = useState(true);
   const [covered, setCovered] = useState(false);
 
   const reload = useCallback(async () => {
@@ -338,7 +361,6 @@ export function AppLock({ children }: { children: ReactNode }) {
 
   // Read the settings when the app opens, and again after signing in or out.
   useEffect(() => {
-    if (!lockSupported) return;
     readLock().then((s) => {
       setSettings(s);
       if (!s.on) setLocked(false);
@@ -366,11 +388,31 @@ export function AppLock({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [on, after]);
 
+  // A window on a computer often stays open and on screen after you've walked away, so it also locks
+  // once nobody has touched the mouse or keyboard for a while.
+  useEffect(() => {
+    if (!onComputer || !on) return;
+    let last = Date.now();
+    const used = () => {
+      last = Date.now();
+    };
+    const events = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
+    events.forEach((e) => window.addEventListener(e, used, { passive: true, capture: true }));
+    const timer = setInterval(() => {
+      if (Date.now() - last > IDLE_MS) setLocked(true);
+    }, 5000);
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, used, { capture: true }));
+      clearInterval(timer);
+    };
+  }, [on]);
+
   const signedIn = !!session;
   const unlock = useCallback(() => setLocked(false), []);
+  const lockNow = useCallback(() => setLocked(true), []);
 
   return (
-    <LockContext.Provider value={{ settings: settings ?? OFF, reload, unlocked: settings !== null && !(on && locked) }}>
+    <LockContext.Provider value={{ settings: settings ?? OFF, reload, unlocked: settings !== null && !(on && locked), lockNow }}>
       {children}
       {signedIn && (settings === null || (on && covered && !locked)) && <View style={[StyleSheet.absoluteFill, { backgroundColor: background }]} />}
       {signedIn && on && locked && settings && <LockScreen settings={settings} onUnlock={unlock} />}

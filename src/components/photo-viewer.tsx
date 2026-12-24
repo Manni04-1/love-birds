@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useReducedMotion } from '@/components/hero';
 import { Glyph, Row, T } from '@/components/ui';
+import { deviceWord, onComputer } from '@/lib/device';
 import { savePhoto, useSignedUrl } from '@/lib/photos';
 
 export type ViewerPhoto = { path: string; caption?: string | null; note?: string | null };
@@ -177,6 +178,18 @@ export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { pho
     return () => clearInterval(t);
   }, [open, playing, photos.length]);
 
+  // On a computer the arrow keys move between photos.
+  useEffect(() => {
+    if (!onComputer || !open || photos.length < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      setPlaying(false);
+      goRef.current(e.key === 'ArrowRight' ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, photos.length]);
+
   if (!open) return null;
   const photo = photos[Math.min(index, photos.length - 1)];
   // How saving went, for the photo on screen.
@@ -237,7 +250,7 @@ export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { pho
                 <Pressable
                   onPress={() => saved?.state !== 'saving' && save(photo.path)}
                   accessibilityRole="button"
-                  accessibilityLabel={saved?.state === 'saved' ? 'Saved to your phone' : saved?.state === 'saving' ? 'Saving to your phone' : 'Save to your phone'}
+                  accessibilityLabel={saved?.state === 'saved' ? `Saved to your ${deviceWord}` : saved?.state === 'saving' ? `Saving to your ${deviceWord}` : `Save to your ${deviceWord}`}
                   accessibilityState={{ busy: saved?.state === 'saving' }}
                   hitSlop={12}
                   style={{ height: 44, minWidth: 44, paddingHorizontal: saved?.state === 'saved' ? 14 : 0, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}>
@@ -255,6 +268,21 @@ export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { pho
                 )}
               </Row>
             </Row>
+            {onComputer &&
+              photos.length > 1 &&
+              ([-1, 1] as const).map((dir) => (
+                <Pressable
+                  key={dir}
+                  onPress={() => {
+                    setPlaying(false);
+                    go(dir);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={dir === 1 ? 'Next photo' : 'Previous photo'}
+                  style={{ position: 'absolute', top: '50%', marginTop: -26, [dir === 1 ? 'right' : 'left']: 16, width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Glyph name={dir === 1 ? 'next' : 'prev'} color="#FFFFFF" size={28} />
+                </Pressable>
+              ))}
             {saved?.state === 'error' && (
               <View pointerEvents="none" style={{ position: 'absolute', top: insets.top + 64, left: 24, right: 24, alignItems: 'center' }}>
                 <T variant="small" color="#FFFFFF" style={{ backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 8, overflow: 'hidden', textAlign: 'center' }}>

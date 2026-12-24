@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert } from '@/lib/alert';
 import { reportProblem } from '@/lib/crash-reports';
 import { router, useFocusEffect } from 'expo-router';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, AppState, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { AppState, FlatList, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';

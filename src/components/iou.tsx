@@ -1,10 +1,12 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, Switch, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 
 import { CritterArt } from '@/components/animal-art';
 import { Card, Chip, Row, T } from '@/components/ui';
 import { animalEmoji } from '@/content/animals';
+import { Alert } from '@/lib/alert';
+import { switchKnob } from '@/lib/device';
 import { daysLeft, guiltLevel, IOU_KINDS, kindInfo, setIou, setIouKinds, useIous, type IouKind, type Ious, type Slip } from '@/lib/iou';
 import { useCouple } from '@/lib/session';
 import { friendlyError } from '@/lib/supabase';
@@ -224,7 +226,7 @@ export function IouSettings() {
             {!loaded ? 'Checking…' : ious.active ? `On for you both since ${new Date(`${ious.since}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ious.me_on ? `Waiting for ${name} to switch on` : ious.partner_on ? `${name} has switched on. Your turn?` : `Off for you both`}
           </T>
         </View>
-        <Switch value={ious.me_on} onValueChange={toggle} disabled={busy || !loaded} trackColor={{ true: c.accent, false: c.line }} thumbColor={c.surface} />
+        <Switch value={ious.me_on} onValueChange={toggle} disabled={busy || !loaded} trackColor={{ true: c.accent, false: c.line }} thumbColor={c.surface} {...switchKnob(c.surface)} />
       </Row>
       {ious.me_on || ious.partner_on ? (
         <>

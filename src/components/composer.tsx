@@ -4,6 +4,7 @@ import { TextInput } from 'react-native';
 
 import { MorphIcon } from '@/components/chat-feel';
 import { Glyph, IconButton, Row } from '@/components/ui';
+import { onComputer } from '@/lib/device';
 import { space, tabBarInset, useColors } from '@/lib/theme';
 
 export type ComposerHandle = {
@@ -115,7 +116,7 @@ export function Composer({
           <Glyph name="photo" color={c.ink} />
         </IconButton>
       )}
-      {!editing && !typed && (
+      {!editing && !typed && !onComputer && (
         <IconButton label="Take a photo" onPress={onCamera}>
           <Glyph name="camera" color={c.ink} />
         </IconButton>
@@ -128,6 +129,17 @@ export function Composer({
           setText(t);
           if (t.trim()) onTyping();
         }}
+        // On a computer, Enter sends and Shift+Enter starts a new line.
+        onKeyPress={
+          onComputer
+            ? (e) => {
+                const key = e.nativeEvent as unknown as KeyboardEvent;
+                if (key.key !== 'Enter' || key.shiftKey || key.isComposing) return;
+                e.preventDefault();
+                if (main !== 'mic') onSend();
+              }
+            : undefined
+        }
         placeholder={editing ? 'Change your message' : hasPhotos ? 'Add a caption' : 'Message'}
         placeholderTextColor={c.muted}
         accessibilityLabel="Message"

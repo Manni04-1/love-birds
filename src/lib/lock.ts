@@ -1,16 +1,23 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+
+import { onComputer } from './device';
 
 // Everything about the lock lives in the phone's secure storage (Android Keystore),
-// so it belongs to this phone only and never reaches the server.
+// so it belongs to this phone only and never reaches the server. Browsers have no secure
+// storage, so on a computer it sits beside the sign-in: it keeps people at the keyboard out of
+// your chats, not someone who knows their way around the browser's own tools.
+const store = onComputer
+  ? { get: AsyncStorage.getItem, set: AsyncStorage.setItem, remove: AsyncStorage.removeItem }
+  : { get: SecureStore.getItemAsync, set: SecureStore.setItemAsync, remove: SecureStore.deleteItemAsync };
+
 const PIN = 'lock.pin';
 const BIO = 'lock.bio';
 const AFTER = 'lock.after';
 const FAILS = 'lock.fails';
 
-export const lockSupported = Platform.OS === 'android' || Platform.OS === 'ios';
 export const PIN_LENGTH = 4;
 /** Wrong PINs allowed before you have to wait. */
 export const FREE_TRIES = 5;
@@ -22,24 +29,23 @@ export type LockSettings = { on: boolean; biometrics: boolean; after: LockAfter 
 const OFF: LockSettings = { on: false, biometrics: false, after: 0 };
 
 async function read(key: string): Promise<string | null> {
-  if (!lockSupported) return null;
   try {
-    return await SecureStore.getItemAsync(key);
+    return await store.get(key);
   } catch {
     return null;
   }
 }
 
 async function write(key: string, value: string | null) {
-  if (!lockSupported) return;
-  if (value === null) await SecureStore.deleteItemAsync(key).catch(() => {});
-  else await SecureStore.setItemAsync(key, value);
+  if (value === null) await store.remove(key).catch(() => {});
+  else await store.set(key, value);
 }
 
 export async function readLock(): Promise<LockSettings> {
   const pin = await read(PIN);
   if (!pin) return OFF;
-  const after = Number(await read(AFTER)) as LockAfter;
+  // On a computer you switch windows all the time, so it waits five minutes unless you say otherwise.
+  const after = Number((await read(AFTER)) ?? (onComputer ? 300 : 0)) as LockAfter;
   return { on: true, biometrics: (await read(BIO)) === '1', after: after === 60 || after === 300 ? after : 0 };
 }
 
@@ -96,7 +102,7 @@ export async function checkPin(pin: string): Promise<PinCheck> {
 
 /** True when the phone has a fingerprint (or face) set up that the app can use. */
 export async function biometricsAvailable(): Promise<boolean> {
-  if (!lockSupported) return false;
+  if (onComputer) return false;
   try {
     return (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
   } catch {

@@ -99,11 +99,13 @@ async function openCamera(): Promise<ImagePicker.ImagePickerResult> {
 
 /** Opens the camera. Returns null if the person cancels, or throws if the camera isn't allowed. */
 export async function takePhoto(): Promise<PickedPhoto | null> {
+  if (web) return pickPhoto();
   return toPicked(await openCamera());
 }
 
 /** Takes a photo with the camera for the chat tray, ready to crop or send. Null if the person cancels. */
 export async function takeDraftPhoto(): Promise<DraftPhoto | null> {
+  if (web) return (await pickPhotos(1))[0] ?? null;
   const result = await openCamera();
   if (result.canceled || !result.assets[0]) return null;
   return { ...(await shrink(result.assets[0])), id: `draft-${Date.now()}-${draftCount++}` };
@@ -154,9 +156,21 @@ export function useSignedUrl(path: string | null | undefined): string | null {
   return cache.get(path)?.url ?? null;
 }
 
-/** Saves a copy of a private photo to the phone's gallery. Throws a sentence a person can act on. */
+/** On a computer, a photo goes to the Downloads folder. */
+async function downloadPhoto(path: string) {
+  const url = await signedUrl(path);
+  const res = url ? await fetch(url).catch(() => null) : null;
+  if (!res?.ok) throw new Error('No connection. Check your internet and try again.');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = `love-birds-${path.split('/').pop()}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+/** Saves a copy of a private photo to the phone's gallery (or a computer's Downloads folder). Throws a sentence a person can act on. */
 export async function savePhoto(path: string): Promise<void> {
-  if (Platform.OS === 'web') throw new Error('Saving photos works in the app on your phone.');
+  if (web) return downloadPhoto(path);
   // Only asks to add photos, not to see the ones already on the phone.
   const perm = await whileAway(() => requestPermissionsAsync(true, ['photo']));
   if (!perm.granted) {

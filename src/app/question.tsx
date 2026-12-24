@@ -1,11 +1,12 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { dailyBody, sendDailyToChat } from '@/components/daily-card';
 import { Avatar, Button, Card, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
+import { Alert } from '@/lib/alert';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
 import { go } from '@/lib/go';
 import { refreshQuestionReminder } from '@/lib/notifications';

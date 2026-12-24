@@ -33,6 +33,7 @@ import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
 import { levelInfo } from '@/content/games';
 import { hugFrom, parseSticker } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
+import { onComputer, rightClick } from '@/lib/device';
 import { burstFor, onlyEmoji } from '@/lib/emoji';
 import { whileAway } from '@/lib/lock';
 import { setVibe, songKey, songLink, useSongs, withoutLink, type Song, type SongInfo } from '@/lib/music';
@@ -273,6 +274,7 @@ function AlbumGrid({ photos, onTap, onHold }: { photos: Message[]; onTap: (m: Me
           key={p.id}
           onPress={() => onTap(p)}
           onLongPress={() => onHold(p)}
+          {...rightClick(() => onHold(p))}
           delayLongPress={350}
           accessibilityRole="button"
           accessibilityLabel={`Photo ${i + 1} of ${photos.length}`}
@@ -1087,7 +1089,7 @@ export default function Chat() {
     if (!perm?.granted) {
       return setError(
         perm && !perm.canAskAgain
-          ? 'The microphone is off for Love Birds. Turn it on in your phone\'s settings to send voice notes.'
+          ? `The microphone is off for Love Birds. Turn it on in your ${onComputer ? 'browser' : 'phone'}'s settings to send voice notes.`
           : 'Allow the microphone to record a voice note.',
       );
     }
@@ -1606,6 +1608,7 @@ export default function Chat() {
                     <Pressable
                       onPress={() => quoted && openQuoted(quoted)}
                       onLongPress={() => hold(m)}
+                      {...rightClick(() => hold(m))}
                       delayLongPress={350}
                       disabled={!canOpenQuote}
                       accessibilityRole={canOpenQuote ? 'button' : undefined}
@@ -1643,6 +1646,7 @@ export default function Chat() {
                     <Pressable
                       onPress={() => setViewer({ photos: [{ path: m.quote_photo!, caption: null, note: m.quote_day ? `Photo of the day · ${dayLabel(m.quote_day)}` : 'Photo of the day' }], start: 0 })}
                       onLongPress={() => hold(m)}
+                      {...rightClick(() => hold(m))}
                       delayLongPress={350}
                       accessibilityRole="button"
                       accessibilityLabel={`In reply to ${mine ? `${partner.name}'s` : 'your'} photo of the day`}
@@ -1750,6 +1754,7 @@ export default function Chat() {
                 <Pressable
                   onPress={() => tap(m)}
                   onLongPress={() => !unsent && hold(m)}
+                  {...rightClick(() => !unsent && hold(m))}
                   delayLongPress={350}
                   accessibilityRole="button"
                   accessibilityLabel={

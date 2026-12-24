@@ -7,6 +7,7 @@ import { Scratch } from '@/components/chat-fun';
 import { useReducedMotion } from '@/components/hero';
 import { Photo } from '@/components/photo';
 import { Button, Row, T } from '@/components/ui';
+import { onComputer } from '@/lib/device';
 import type { DraftPhoto } from '@/lib/photos';
 import { radius, space, useColors } from '@/lib/theme';
 import type { Message } from '@/lib/types';
@@ -258,15 +259,17 @@ export function SpicyPhoto({
           Send one back and it opens
         </T>
         <Row gap={6} style={{ marginTop: 4 }}>
-          <Pressable
-            onPress={() => onSendBack('camera')}
-            accessibilityRole="button"
-            accessibilityLabel="Take a spicy photo to send back"
-            style={({ pressed }) => ({ backgroundColor: c.accent, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}>
-            <T variant="fine" color={c.onAccent} style={{ fontWeight: '800' }}>
-              📷 Camera
-            </T>
-          </Pressable>
+          {!onComputer && (
+            <Pressable
+              onPress={() => onSendBack('camera')}
+              accessibilityRole="button"
+              accessibilityLabel="Take a spicy photo to send back"
+              style={({ pressed }) => ({ backgroundColor: c.accent, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}>
+              <T variant="fine" color={c.onAccent} style={{ fontWeight: '800' }}>
+                📷 Camera
+              </T>
+            </Pressable>
+          )}
           <Pressable
             onPress={() => onSendBack('gallery')}
             accessibilityRole="button"

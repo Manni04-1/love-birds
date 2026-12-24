@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useUpdates } from 'expo-updates';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Linking, Platform, Pressable, ScrollView, Switch, Text, useColorScheme, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Switch, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -14,10 +14,12 @@ import { Hero, heroInk } from '@/components/hero';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
 import { Avatar, Button, Chip, DateField, ErrorText, Field, Glyph, IconButton, Row, T } from '@/components/ui';
 import { IouSettings } from '@/components/iou';
+import { Alert } from '@/lib/alert';
 import { today } from '@/lib/dates';
 import { sharedHeat } from '@/lib/games';
 import { chimeFor, chimeInfo, type ChimeKey } from '@/lib/chimes';
-import { biometricsAvailable, lockSupported, setBiometrics, setLockAfter, type LockAfter } from '@/lib/lock';
+import { deviceWord, onComputer, switchKnob } from '@/lib/device';
+import { biometricsAvailable, setBiometrics, setLockAfter, type LockAfter } from '@/lib/lock';
 import {
   changeChime,
   enableNotifications,
@@ -400,7 +402,7 @@ export default function Settings() {
 
         <Group label="Theme">
           <T variant="small" muted>
-            Changes the colours and the moving picture on Home. Just for you: {partner.name} picks their own. Each theme has a light and a dark look that follows your phone.
+            Changes the colours and the moving picture on Home. Just for you: {partner.name} picks their own. Each theme has a light and a dark look that follows your {deviceWord}.
           </T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
             {THEMES.map((t) => (
@@ -493,89 +495,95 @@ export default function Settings() {
           <IouSettings />
         </Group>
 
-        <Group label="Notifications">
-          <T variant="small">{notif ? STATUS_TEXT[notif] : 'Checking…'}</T>
-          {notif === 'on' && <Button title="Send me a test" variant="outline" onPress={sendTest} />}
-          {(notif === 'off' || notif === 'blocked') && (
-            <Button title={notif === 'blocked' ? 'Open phone settings' : 'Turn on notifications'} onPress={turnOnNotifications} />
-          )}
-          {notifNote ? <T variant="small" muted>{notifNote}</T> : null}
-          {Platform.OS !== 'ios' && (
+        {onComputer ? (
+          <Group label="Notifications">
+            <T variant="small">Notifications and reminders arrive on your phone. On this computer, the window&apos;s title shows how many messages are waiting.</T>
+          </Group>
+        ) : (
+          <Group label="Notifications">
+            <T variant="small">{notif ? STATUS_TEXT[notif] : 'Checking…'}</T>
+            {notif === 'on' && <Button title="Send me a test" variant="outline" onPress={sendTest} />}
+            {(notif === 'off' || notif === 'blocked') && (
+              <Button title={notif === 'blocked' ? 'Open phone settings' : 'Turn on notifications'} onPress={turnOnNotifications} />
+            )}
+            {notifNote ? <T variant="small" muted>{notifNote}</T> : null}
+            {Platform.OS !== 'ios' && (
+              <Row style={{ justifyContent: 'space-between' }}>
+                <View style={{ flex: 1 }}>
+                  <T variant="strong">Chime</T>
+                  <T variant="small" muted>
+                    {chimeInfo(chimeFor(profile.chime)).label}. You each pick the one your own phone plays.
+                  </T>
+                </View>
+                <Button title="Change" variant="outline" onPress={() => setChoosingChime(true)} />
+              </Row>
+            )}
             <Row style={{ justifyContent: 'space-between' }}>
               <View style={{ flex: 1 }}>
-                <T variant="strong">Chime</T>
+                <T variant="strong">Evening reminder</T>
                 <T variant="small" muted>
-                  {chimeInfo(chimeFor(profile.chime)).label}. You each pick the one your own phone plays.
+                  8 PM, for your rose, thorn and bud and your photo of the day. Skipped once you&apos;ve checked in.
                 </T>
               </View>
-              <Button title="Change" variant="outline" onPress={() => setChoosingChime(true)} />
+              <Switch
+                value={evening}
+                onValueChange={toggleEvening}
+                trackColor={{ true: c.accent, false: c.line }}
+                thumbColor={c.surface} {...switchKnob(c.surface)}
+                accessibilityLabel="Evening reminder"
+              />
             </Row>
-          )}
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View style={{ flex: 1 }}>
-              <T variant="strong">Evening reminder</T>
-              <T variant="small" muted>
-                8 PM, for your rose, thorn and bud and your photo of the day. Skipped once you&apos;ve checked in.
-              </T>
+            <View style={{ gap: space.sm }}>
+              <View>
+                <T variant="strong">Daily question reminder</T>
+                <T variant="small" muted>
+                  A nudge with the day&apos;s question in it. Skipped once you&apos;ve answered.
+                </T>
+              </View>
+              <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+                {QUESTION_TIMES.map((o) => {
+                  const on = questionAt === o.value;
+                  return (
+                    <Pressable
+                      key={o.value}
+                      onPress={() => {
+                        setQuestionAt(o.value);
+                        setQuestionReminder(o.value);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Daily question reminder: ${o.label}`}
+                      accessibilityState={{ selected: on }}
+                      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1.5, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : 'transparent' }}>
+                      <T variant="small" color={on ? c.accent : c.ink} style={{ fontWeight: '700' }}>
+                        {o.label}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </Row>
             </View>
-            <Switch
-              value={evening}
-              onValueChange={toggleEvening}
-              trackColor={{ true: c.accent, false: c.line }}
-              thumbColor={c.surface}
-              accessibilityLabel="Evening reminder"
-            />
-          </Row>
-          <View style={{ gap: space.sm }}>
-            <View>
-              <T variant="strong">Daily question reminder</T>
-              <T variant="small" muted>
-                A nudge with the day&apos;s question in it. Skipped once you&apos;ve answered.
-              </T>
-            </View>
-            <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
-              {QUESTION_TIMES.map((o) => {
-                const on = questionAt === o.value;
-                return (
-                  <Pressable
-                    key={o.value}
-                    onPress={() => {
-                      setQuestionAt(o.value);
-                      setQuestionReminder(o.value);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Daily question reminder: ${o.label}`}
-                    accessibilityState={{ selected: on }}
-                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1.5, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : 'transparent' }}>
-                    <T variant="small" color={on ? c.accent : c.ink} style={{ fontWeight: '700' }}>
-                      {o.label}
-                    </T>
-                  </Pressable>
-                );
-              })}
+            <Row style={{ justifyContent: 'space-between' }}>
+              <View style={{ flex: 1 }}>
+                <T variant="strong">Private notifications</T>
+                <T variant="small" muted>
+                  Notifications say “New message” instead of showing what {partner.name} wrote in the chat or a letter, so no one else can read it on your lock screen.
+                </T>
+              </View>
+              <Switch
+                value={privateOn}
+                onValueChange={(on) => {
+                  setPrivateOn(on);
+                  saveProfile({ private_notifications: on });
+                }}
+                trackColor={{ true: c.accent, false: c.line }}
+                thumbColor={c.surface} {...switchKnob(c.surface)}
+                accessibilityLabel="Private notifications"
+              />
             </Row>
-          </View>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View style={{ flex: 1 }}>
-              <T variant="strong">Private notifications</T>
-              <T variant="small" muted>
-                Notifications say “New message” instead of showing what {partner.name} wrote in the chat or a letter, so no one else can read it on your lock screen.
-              </T>
-            </View>
-            <Switch
-              value={privateOn}
-              onValueChange={(on) => {
-                setPrivateOn(on);
-                saveProfile({ private_notifications: on });
-              }}
-              trackColor={{ true: c.accent, false: c.line }}
-              thumbColor={c.surface}
-              accessibilityLabel="Private notifications"
-            />
-          </Row>
-        </Group>
+          </Group>
+        )}
 
-        {Platform.OS !== 'ios' && (
+        {Platform.OS === 'android' && (
           <Group label="Home-screen widgets">
             <T variant="small" muted>
               See each other from your home screen. Widgets update every half hour and each time you leave the app.
@@ -608,67 +616,65 @@ export default function Settings() {
           </Group>
         )}
 
-        {lockSupported && (
-          <Group label="App lock">
+        <Group label="App lock">
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <T variant="strong">Lock Love Birds</T>
+              <T variant="small" muted>
+                Ask for a PIN when the app opens, so no one else can read your chats on this {deviceWord}.
+              </T>
+            </View>
+            <Switch
+              value={lock.on}
+              onValueChange={(on) => setPinTask(on ? 'on' : 'off')}
+              trackColor={{ true: c.accent, false: c.line }}
+              thumbColor={c.surface} {...switchKnob(c.surface)}
+              accessibilityLabel="Lock Love Birds"
+            />
+          </Row>
+          {lock.on && canBio && (
             <Row style={{ justifyContent: 'space-between' }}>
-              <View style={{ flex: 1 }}>
-                <T variant="strong">Lock Love Birds</T>
-                <T variant="small" muted>
-                  Ask for a PIN when the app opens, so no one else can read your chats on this phone.
-                </T>
-              </View>
+              <T variant="strong" style={{ flex: 1 }}>
+                Unlock with fingerprint
+              </T>
               <Switch
-                value={lock.on}
-                onValueChange={(on) => setPinTask(on ? 'on' : 'off')}
+                value={lock.biometrics}
+                onValueChange={async (on) => {
+                  await setBiometrics(on);
+                  await reloadLock();
+                }}
                 trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface}
-                accessibilityLabel="Lock Love Birds"
+                thumbColor={c.surface} {...switchKnob(c.surface)}
+                accessibilityLabel="Unlock with fingerprint"
               />
             </Row>
-            {lock.on && canBio && (
-              <Row style={{ justifyContent: 'space-between' }}>
-                <T variant="strong" style={{ flex: 1 }}>
-                  Unlock with fingerprint
-                </T>
-                <Switch
-                  value={lock.biometrics}
-                  onValueChange={async (on) => {
-                    await setBiometrics(on);
-                    await reloadLock();
-                  }}
-                  trackColor={{ true: c.accent, false: c.line }}
-                  thumbColor={c.surface}
-                  accessibilityLabel="Unlock with fingerprint"
-                />
+          )}
+          {lock.on && (
+            <>
+              <T variant="small" muted style={{ fontWeight: '700' }}>
+                {onComputer ? 'Lock after switching to another tab or minimising' : 'Lock after leaving the app'}
+              </T>
+              <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+                {LOCK_AFTER.map((o) => (
+                  <Chip
+                    key={o.after}
+                    label={o.label}
+                    selected={lock.after === o.after}
+                    onPress={async () => {
+                      await setLockAfter(o.after);
+                      await reloadLock();
+                    }}
+                  />
+                ))}
               </Row>
-            )}
-            {lock.on && (
-              <>
-                <T variant="small" muted style={{ fontWeight: '700' }}>
-                  Lock after leaving the app
-                </T>
-                <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
-                  {LOCK_AFTER.map((o) => (
-                    <Chip
-                      key={o.after}
-                      label={o.label}
-                      selected={lock.after === o.after}
-                      onPress={async () => {
-                        await setLockAfter(o.after);
-                        await reloadLock();
-                      }}
-                    />
-                  ))}
-                </Row>
-                <Button title="Change PIN" variant="outline" onPress={() => setPinTask('change')} />
-              </>
-            )}
-          </Group>
-        )}
+              <Button title="Change PIN" variant="outline" onPress={() => setPinTask('change')} />
+            </>
+          )}
+        </Group>
 
         <Group label="Privacy">
           <T variant="small">
-            Only you and {partner.name} can see your calendar, chat, memories and answers. Photos are stored privately and open only inside the app, unless you save one to your phone or save a backup.
+            Only you and {partner.name} can see your calendar, chat, memories and answers. Photos are stored privately and open only inside the app, unless you save one to your {deviceWord} or save a backup.
           </T>
         </Group>
 

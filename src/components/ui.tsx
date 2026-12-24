@@ -21,8 +21,10 @@ import {
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateInput } from '@/components/date-input';
 import { parseISODate, shortDate, timeLabel, toISODate, toTimeString } from '@/lib/dates';
 import { animalEmoji } from '@/content/animals';
+import { onComputer } from '@/lib/device';
 import { useSession } from '@/lib/session';
 import { fontFor, radius, space, useColors, useFontName } from '@/lib/theme';
 
@@ -405,6 +407,16 @@ export function DateField({
       <T variant="small" muted style={{ fontWeight: '700' }}>
         {label}
       </T>
+      {onComputer ? (
+        <DateInput
+          label={label}
+          value={value}
+          mode={mode}
+          min={minimumDate && toISODate(minimumDate)}
+          max={maximumDate && toISODate(maximumDate)}
+          onChange={onChange}
+        />
+      ) : (
       <Pressable
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
@@ -412,6 +424,7 @@ export function DateField({
         style={[styles.input, { backgroundColor: c.surface, borderColor: open ? c.accent : c.line, justifyContent: 'center' }]}>
         <T color={value ? c.ink : c.muted}>{shown}</T>
       </Pressable>
+      )}
       {open && (
         <View style={Platform.OS === 'ios' ? { alignItems: 'flex-start' } : undefined}>
           <DateTimePicker
@@ -464,6 +477,14 @@ export function Avatar({ name, partner, size = 56, animal }: { name: string; par
   );
 }
 
+/** On a computer, panels keep to the middle of the window instead of stretching across it. */
+export const sheetWidth: ViewStyle = onComputer ? { width: '100%', maxWidth: 560, alignSelf: 'center' } : {};
+
+/** Dims the whole window behind a panel that doesn't reach its sides. A click closes the panel. */
+export function SideDim({ onPress }: { onPress: () => void }) {
+  return <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]} onPress={onPress} aria-hidden tabIndex={-1} />;
+}
+
 /** A panel that slides up from the bottom. Tap outside it to close. */
 export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   const c = useColors();
@@ -471,8 +492,9 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
-        <View style={{ backgroundColor: c.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: space.lg + insets.bottom, gap: space.md }}>
+        {onComputer && <SideDim onPress={onClose} />}
+        <Pressable style={{ flex: 1, backgroundColor: onComputer ? undefined : 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
+        <View style={{ ...sheetWidth, backgroundColor: c.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: space.lg + insets.bottom, gap: space.md }}>
           {children}
         </View>
       </KeyboardAvoidingView>

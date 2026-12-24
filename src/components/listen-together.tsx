@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FloatingHearts } from '@/components/floating-hearts';
 import { openLink } from '@/components/links';
-import { Avatar, Button, Glyph, IconButton, Row, T } from '@/components/ui';
+import { Avatar, Button, Glyph, IconButton, Row, T, sheetWidth } from '@/components/ui';
 import { serviceOf, SERVICES, setNowPlaying } from '@/lib/music';
 import { useRoom, type ListenSong } from '@/lib/room';
 import { useCouple } from '@/lib/session';
@@ -66,7 +66,7 @@ function Invite({ song, onJoin, onLater }: { song: ListenSong | null; onJoin: ()
   return (
     <Modal visible={!!song} transparent animationType="fade" onRequestClose={onLater} statusBarTranslucent>
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: space.lg }} onPress={onLater} accessibilityLabel="Not now">
-        <Pressable style={{ backgroundColor: c.page, borderRadius: radius.xl, padding: space.lg, gap: space.md, alignItems: 'center' }} accessibilityViewIsModal>
+        <Pressable style={{ ...sheetWidth, backgroundColor: c.page, borderRadius: radius.xl, padding: space.lg, gap: space.md, alignItems: 'center' }} accessibilityViewIsModal>
           <T style={{ fontSize: 34, lineHeight: 42 }}>🎧</T>
           <T variant="heading" style={{ textAlign: 'center' }}>
             {`${ctx.partner.name} wants to listen together`}
@@ -257,7 +257,7 @@ function ListenRoom({ song }: { song: ListenSong }) {
             Listen together
           </T>
         </Row>
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, alignItems: 'center', paddingBottom: space.xxl }}>
+        <ScrollView contentContainerStyle={{ ...sheetWidth, padding: space.lg, gap: space.lg, alignItems: 'center', paddingBottom: space.xxl }}>
           <Cover uri={song.cover} size={phase === 'playing' ? 180 : 220} round={radius.lg} />
           <View style={{ alignItems: 'center', gap: 2 }}>
             <T variant="heading" style={{ textAlign: 'center' }} numberOfLines={2}>

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Alert, Platform, View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Button, ErrorText, ProgressBar, T } from '@/components/ui';
+import { Alert } from '@/lib/alert';
 import { clearFinishedBackup, describeBackup, readBackupSetting, startBackup, stopBackup, useBackupRun, type BackupSetting, type Progress } from '@/lib/backup';
 import { pickFolder, type FolderRef } from '@/lib/backup-folder';
 import { clockLabel, dayLabel, toISODate } from '@/lib/dates';
+import { deviceWord, onComputer } from '@/lib/device';
 import { space } from '@/lib/theme';
 
 /** Says what the phone's folder picker wants before it opens. False if you'd rather not. */
@@ -82,7 +84,7 @@ export function BackupControls({ coupleId, userId }: { coupleId: string; userId:
   return (
     <>
       <T variant="small" muted>
-        Saves a copy of everything to a folder on this phone: your chat, photos, voice notes, plans, memories, answers and letters. Each backup only adds
+        Saves a copy of everything to a folder on this {deviceWord}: your chat, photos, voice notes, plans, memories, answers and letters. Each backup only adds
         what’s new since the last one.
       </T>
       {running ? (
@@ -118,7 +120,7 @@ export function BackupControls({ coupleId, userId }: { coupleId: string; userId:
         </T>
       ) : null}
       {!running && setting?.folder ? <Button title="Choose another folder" variant="ghost" onPress={() => save(true)} /> : null}
-      <T variant="fine">The backup isn’t locked: anyone who opens the Files app on this phone can read it.</T>
+      <T variant="fine">The backup isn’t locked: anyone who opens {onComputer ? 'that folder on this computer' : 'the Files app on this phone'} can read it.</T>
     </>
   );
 }

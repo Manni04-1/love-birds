@@ -1,7 +1,9 @@
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { useEffect, useRef } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
+
+import { Alert } from './alert';
 
 // How often to look for a new version when the app comes back to the front.
 const CHECK_EVERY_MS = 10 * 60 * 1000;

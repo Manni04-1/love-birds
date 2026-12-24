@@ -74,6 +74,19 @@ The next build on `main` links the app to an Expo project, and from then on ever
 
 Android only lets a new file update an installed app if both are signed with the same key. Builds from `main` are signed with Love Birds' own private key, which is kept on expo.dev as the sensitive environment variable `ANDROID_SIGNING_KEY` in the production environment (the project's **Environment variables** page). The first build on `main` that needed it made it, with [`.github/scripts/signing-key.sh`](.github/scripts/signing-key.sh). Keep a copy somewhere private, and never delete or change the variable: without it, the next file can't update the app on the phones, and both would have to uninstall again. Pull request builds use Android's public debug key, so they can't install over the real app.
 
+## Use it on a computer
+
+The same app also runs in a browser at [manni04-1.github.io/love-birds](https://manni04-1.github.io/love-birds/), built by [`.github/workflows/web.yml`](.github/workflows/web.yml) every time the code on `main` changes. To turn it on, once: in this repository, open **Settings > Pages** and set **Source** to **GitHub Actions**, then run **Actions > Computer version > Run workflow**.
+
+Open the address in Chrome or Edge, sign in with the same email and password as on your phone, and click the install icon at the right of the address bar to get it as its own window with an icon.
+
+- Enter sends a message and Shift+Enter starts a new line. Right-click does what holding does on a phone. The arrow keys move between photos.
+- **Settings > App lock** asks for a PIN when it opens, after you've been in another window for a while, and after five minutes without the mouse or keyboard. The PIN keeps people at your keyboard out of your chats. It isn't encryption, so on a computer you don't trust, sign out instead.
+- Signing out on a computer leaves your phone signed in.
+- Notifications, reminders, widgets, fingerprint unlock and the camera stay on the phone. Previews of links only load on the phone too.
+
+The page is public, but it holds no chats or photos: those stay in Supabase behind your sign-in. To build it yourself, run `npm run build:web`.
+
 ## What's in this version
 
 | Feature | What works |

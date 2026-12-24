@@ -10,6 +10,7 @@ import { PlanIconView } from '@/components/plan-icon';
 import { Button, Card, Glyph, HoldContext, Row, Sheet, T } from '@/components/ui';
 import { heartbeat, type Mood } from '@/lib/daily';
 import { dayLabel, parseISODate, shortDate, timeLabel, toISODate, today } from '@/lib/dates';
+import { switchKnob } from '@/lib/device';
 import { canDismiss, inDays, SECTIONS, type HomeLayout, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
 import { iconFor } from '@/lib/plan-icons';
 import { dayOf, isRepeat, rangeLabel, repeatLabel, type Occurrence } from '@/lib/plans';
@@ -451,7 +452,7 @@ export function ArrangeSheet({
                 style={{ padding: 6, opacity: i === layout.order.length - 1 ? 0.25 : 1 }}>
                 <Glyph name="down" color={c.ink} size={20} />
               </Pressable>
-              <Switch value={shown} onValueChange={() => onToggle(key)} trackColor={{ true: c.accent, false: c.line }} thumbColor="#FFFFFF" accessibilityLabel={`Show ${s.label}`} />
+              <Switch value={shown} onValueChange={() => onToggle(key)} trackColor={{ true: c.accent, false: c.line }} thumbColor="#FFFFFF" {...switchKnob('#FFFFFF')} accessibilityLabel={`Show ${s.label}`} />
             </Row>
           );
         })}

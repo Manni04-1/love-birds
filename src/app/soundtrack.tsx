@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -7,6 +7,7 @@ import { BackHeader } from '@/components/game-ui';
 import { Cover } from '@/components/listen-together';
 import { openLink, splitLinks } from '@/components/links';
 import { Button, Chip, Empty, ErrorText, Field, Glyph, Row, Sheet, T } from '@/components/ui';
+import { Alert } from '@/lib/alert';
 import { dayLabel, toISODate } from '@/lib/dates';
 import { go } from '@/lib/go';
 import {

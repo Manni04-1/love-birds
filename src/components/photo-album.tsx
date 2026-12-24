@@ -7,6 +7,7 @@ import { Photo } from '@/components/photo';
 import type { ViewerPhoto } from '@/components/photo-viewer';
 import { Chip, Empty, Glyph, T } from '@/components/ui';
 import { parseISODate } from '@/lib/dates';
+import { rightClick } from '@/lib/device';
 import { alpha, space, tabBarInset, useColors } from '@/lib/theme';
 
 export type AlbumSource = 'memory' | 'daily' | 'chat';
@@ -65,6 +66,7 @@ function Tile({
     <Pressable
       onPress={onTap}
       onLongPress={onHold}
+      {...rightClick(onHold)}
       delayLongPress={350}
       onPressIn={() => to(0.94)}
       onPressOut={() => to(1)}
@@ -163,7 +165,10 @@ export function PhotoAlbum({
   onDelete: (p: AlbumPhoto) => void;
 }) {
   const c = useColors();
-  const { width } = useWindowDimensions();
+  const window = useWindowDimensions();
+  // The album's own width: on a computer it's only part of the window.
+  const [measured, setMeasured] = useState(0);
+  const width = measured || window.width;
   // Three tiles and two gaps fill the width exactly, so a row never spills onto the next line.
   const size = Math.floor((width - space.lg * 2 - GAP * (COLS - 1)) / COLS);
   const tiles = useRef(new Map<string, ComponentRef<typeof View>>());
@@ -228,7 +233,7 @@ export function PhotoAlbum({
       // The tile is still pressed in (a little smaller), so centre the full-size copy on it.
       const cx = x + w / 2;
       const cy = y + h / 2;
-      show({ x: cx - size / 2, y: cy - size / 2, w: size, h: size, mine: cx > width / 2 }, lit);
+      show({ x: cx - size / 2, y: cy - size / 2, w: size, h: size, mine: cx > window.width / 2 }, lit);
     });
   }
 
@@ -254,6 +259,7 @@ export function PhotoAlbum({
         stickySectionHeadersEnabled
         initialNumToRender={8}
         windowSize={7}
+        onLayout={(e) => setMeasured(e.nativeEvent.layout.width)}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabBarInset + space.xl }}
         ListHeaderComponent={
           <View>
