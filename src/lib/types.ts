@@ -153,7 +153,12 @@ export type Memory = {
   created_by: string;
   created_at: string;
   memory_loves?: { user_id: string }[];
+  /** A bit of your chat kept with the memory, oldest line first. Missing until love-notes.sql has run. */
+  chat?: ChatLine[] | null;
 };
+
+/** One line of a chat kept with a memory: who said it, the words and when. */
+export type ChatLine = { by: string; text: string; at: string };
 
 /** category is the theme of a themed day's question, once love-jar.sql has run. The everyday ones have none. */
 export type Question = { id: number; text: string; category?: QuestionCategory | null };

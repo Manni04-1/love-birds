@@ -64,3 +64,18 @@ export function CritterArt({ animal, size, fallback, flip, sad, corner }: { anim
     </View>
   );
 }
+
+/** A drawn animal for a sticker, filling a circle: happy, waving from close up, or a sad face. */
+export function StickerFace({ animal, mood, size }: { animal: 'panda' | 'kangaroo'; mood: 'happy' | 'sad' | 'close'; size: number }) {
+  const art = ART[animal];
+  if (mood === 'sad') {
+    // The sad drawing holds an IOU sign, so only its face shows.
+    const zoom = size * 1.75;
+    return (
+      <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center' }}>
+        <Image source={art.sad} style={{ width: zoom, height: zoom, marginTop: -size * 0.02, marginLeft: animal === 'kangaroo' ? -size * 0.2 : 0 }} contentFit="contain" />
+      </View>
+    );
+  }
+  return <Image source={mood === 'close' ? art.portrait : art.happy} style={{ width: size, height: size }} contentFit="contain" />;
+}

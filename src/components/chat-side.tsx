@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { Photo } from '@/components/photo';
 import type { ViewerPhoto } from '@/components/photo-viewer';
 import { Avatar, Glyph, T, type GlyphName } from '@/components/ui';
-import { radius, space, useColors } from '@/lib/theme';
+import { alpha, radius, space, useColors, usePartnerColor } from '@/lib/theme';
 import type { Message } from '@/lib/types';
 
 /** How wide the panel is. The chat leaves this much room for it. */
@@ -22,8 +22,7 @@ function Action({ icon, emoji, label, onPress }: { icon?: GlyphName; emoji?: str
   );
 }
 
-function Pins({ title, pins, say, onPin }: { title: string; pins: Message[]; say: (m: Message) => string; onPin: (m: Message) => void }) {
-  const c = useColors();
+function Pins({ title, tint, pins, say, onPin }: { title: string; tint: string; pins: Message[]; say: (m: Message) => string; onPin: (m: Message) => void }) {
   if (!pins.length) return null;
   return (
     <View style={{ gap: space.sm }}>
@@ -34,8 +33,8 @@ function Pins({ title, pins, say, onPin }: { title: string; pins: Message[]; say
           onPress={() => onPin(m)}
           accessibilityRole="button"
           accessibilityHint="Shows it in the chat"
-          style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', padding: space.sm, borderRadius: radius.sm, backgroundColor: c.surface }}>
-          <Glyph name="pin" color={c.accent} size={16} />
+          style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', padding: space.sm, borderRadius: radius.sm, backgroundColor: alpha(tint, 0.1), borderLeftWidth: 3, borderLeftColor: tint }}>
+          <Glyph name="pin" color={tint} size={16} />
           <T variant="small" numberOfLines={2} style={{ flex: 1 }}>
             {say(m)}
           </T>
@@ -77,6 +76,7 @@ export function ChatSide({
   onPhoto: (index: number) => void;
   onAllPhotos: () => void;
 }) {
+  const partnerColor = usePartnerColor();
   const c = useColors();
   return (
     <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: SIDE_WIDTH, borderLeftWidth: 1, borderLeftColor: c.line }}>
@@ -98,8 +98,8 @@ export function ChatSide({
           <Action icon="heart" label="Profile" onPress={onProfile} />
           <Action emoji="🎶" label="Our songs" onPress={onSong} />
         </View>
-        <Pins title="Your pins" pins={myPins} say={say} onPin={onPin} />
-        <Pins title={`${name}'s pins`} pins={theirPins} say={say} onPin={onPin} />
+        <Pins title="Your pins" tint={c.accent} pins={myPins} say={say} onPin={onPin} />
+        <Pins title={`${name}'s pins`} tint={partnerColor} pins={theirPins} say={say} onPin={onPin} />
         {photos.length > 0 && (
           <View style={{ gap: space.sm }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

@@ -35,12 +35,12 @@ type Variant = 'display' | 'title' | 'heading' | 'body' | 'strong' | 'small' | '
 const textStyles = StyleSheet.create({
   display: { fontSize: 44, fontWeight: '800', letterSpacing: -1.5, lineHeight: 48 },
   title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6, lineHeight: 32 },
-  heading: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3, lineHeight: 28 },
+  heading: { fontSize: 21, fontWeight: '700', letterSpacing: -0.3, lineHeight: 27 },
   body: { fontSize: 16, lineHeight: 23 },
   strong: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   small: { fontSize: 14, lineHeight: 20 },
-  fine: { fontSize: 12.5, lineHeight: 17 },
-  eyebrow: { fontSize: 11.5, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
+  fine: { fontSize: 13, lineHeight: 18 },
+  eyebrow: { fontSize: 12.5, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
 });
 
 // Emoji, and the joiners and skin tones that hold them together.
@@ -500,7 +500,7 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         {onComputer && <SideDim onPress={onClose} />}
         <Pressable style={{ flex: 1, backgroundColor: onComputer ? undefined : 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
-        <View style={{ ...sheetWidth, backgroundColor: c.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: space.lg + insets.bottom, gap: space.md }}>
+        <View style={{ ...sheetWidth, flexShrink: 1, backgroundColor: c.page, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: space.lg + insets.bottom, gap: space.md }}>
           {children}
         </View>
       </KeyboardAvoidingView>

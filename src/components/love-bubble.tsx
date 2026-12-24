@@ -13,10 +13,12 @@ import type { BubbleStyle } from '@/lib/types';
  * - letter: a love letter on parchment, with stitching and a red wax seal
  * - clouds: a fluffy cloud with a little rainbow
  * - daisies: a bubble wrapped in a daisy chain
- * - bamboo: a bamboo cane along the top, with a panda peeking over the corner
+ * - bamboo: a slim bamboo cane along the top, with a panda peeking over the corner
+ *
+ * A plain bubble has the same colours without the decorations, so a run of messages stays easy to read.
  */
 
-const RADIUS = 20;
+const RADIUS = 18;
 const TAIL = 6;
 
 /** Colours for text and links inside each look. */
@@ -66,19 +68,25 @@ type Props = {
   mine: boolean;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** Just the bubble, without its decorations. It keeps the same edges, so it lines up with a decorated one. */
+  plain?: boolean;
 };
 
-export function LoveBubble({ look, mine, children, style }: Props) {
+/** The space above and below a plain bubble. */
+const PLAIN_EDGE = 2;
+
+export function LoveBubble({ look, mine, children, style, plain }: Props) {
   const dark = useColorScheme() === 'dark';
   // SVG ids must be unique on the page (web shares one document).
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const gutter = bubbleGutter(look);
+  const edge = plain ? PLAIN_EDGE : gutter;
 
   function onLayout(e: LayoutChangeEvent) {
     const { width, height } = e.nativeEvent.layout;
     // A hidden screen can measure as nothing. Keep the last real size, since a frame can't be drawn around nothing.
-    if (width <= gutter * 2 || height <= gutter * 2) return;
+    if (width <= gutter * 2 || height <= edge * 2) return;
     if (!size || Math.abs(size.w - width) > 0.5 || Math.abs(size.h - height) > 0.5) setSize({ w: width, h: height });
   }
 
@@ -90,14 +98,15 @@ export function LoveBubble({ look, mine, children, style }: Props) {
   };
 
   return (
-    <View style={[{ padding: gutter }, style]} onLayout={onLayout}>
+    <View style={[{ paddingHorizontal: gutter, paddingVertical: edge }, style]} onLayout={onLayout}>
       {size && (
-        <Svg width={size.w} height={size.h} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
-          {(LAYERS[look] ?? LAYERS.roses).back({ w: size.w, h: size.h, g: gutter, mine, dark, id })}
+        // The layers leave the same room on every side, so a plain bubble's drawing starts a little above it.
+        <Svg width={size.w} height={size.h + (gutter - edge) * 2} style={{ position: 'absolute', left: 0, top: edge - gutter }} pointerEvents="none">
+          {(LAYERS[look] ?? LAYERS.roses).back({ w: size.w, h: size.h + (gutter - edge) * 2, g: gutter, mine, dark, id })}
         </Svg>
       )}
       <View style={[corners, { overflow: 'hidden', minWidth: 44 }]}>{children}</View>
-      {size && (
+      {size && !plain && (
         <Svg width={size.w} height={size.h} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
           {(LAYERS[look] ?? LAYERS.roses).front({ w: size.w, h: size.h, g: gutter, mine, dark, id })}
         </Svg>
@@ -599,7 +608,7 @@ function BambooBack({ w, h, g, mine, dark }: Layer) {
   return <Path d={bubblePath(g, g, w - g * 2, h - g * 2, mine)} fill={dark ? '#1E3320' : '#F1F8EA'} stroke={dark ? '#355737' : '#CFE3C0'} strokeWidth={1} />;
 }
 
-function BambooFront({ w, h, g, mine, dark }: Layer) {
+function BambooFront({ w, g, mine, dark }: Layer) {
   const bw = w - g * 2;
   const y = g + 1;
   const x0 = g - 4;
@@ -608,17 +617,16 @@ function BambooFront({ w, h, g, mine, dark }: Layer) {
   const node = dark ? '#4E7135' : '#4F7A2C';
   const leaf = dark ? '#6E9A4E' : '#5E9A3A';
   const nodes: number[] = [];
-  for (let x = x0 + 22; x < x1 - 8; x += 30) nodes.push(x);
+  for (let x = x0 + 22; x < x1 - 8; x += 46) nodes.push(x);
   // The panda peeks over the top corner on the speaker's side.
   const px = mine ? w - g - 10 : g + 10;
   const py = y - 4;
   return (
     <>
-      <Path d={`M${x0},${y} H${x1}`} stroke={cane} strokeWidth={5} strokeLinecap="round" />
-      <Path d={`M${x0 + 2},${y - 1.2} H${x1 - 2}`} stroke="#FFFFFF" strokeWidth={1} opacity={0.35} strokeLinecap="round" />
+      <Path d={`M${x0},${y} H${x1}`} stroke={cane} strokeWidth={3.4} strokeLinecap="round" />
       {nodes.map((x, i) => (
         <G key={i}>
-          <Path d={`M${x},${y - 3} V${y + 3}`} stroke={node} strokeWidth={1.6} strokeLinecap="round" />
+          <Path d={`M${x},${y - 3} V${y + 3}`} stroke={node} strokeWidth={1.3} strokeLinecap="round" />
           {i % 2 === 0 ? (
             <Ellipse cx={x + 6} cy={y + 5} rx={7} ry={2.2} fill={leaf} transform={`rotate(28 ${x + 6} ${y + 5})`} />
           ) : (
@@ -626,8 +634,6 @@ function BambooFront({ w, h, g, mine, dark }: Layer) {
           )}
         </G>
       ))}
-      {/* Little bamboo up the tail-side edge. */}
-      <Path d={`M${mine ? g - 1 : w - g + 1},${y + 6} V${h - g - 6}`} stroke={cane} strokeWidth={3} strokeLinecap="round" opacity={0.9} />
       <G transform={`translate(${px} ${py})`}>
         <Circle cx={-7} cy={-7} r={4} fill="#211C1A" />
         <Circle cx={7} cy={-7} r={4} fill="#211C1A" />

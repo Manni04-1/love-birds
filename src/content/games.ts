@@ -8,9 +8,9 @@ export type Level = 'light' | 'deep' | 'flirty' | 'erotic';
 
 /** heat: the "After dark" setting you both need for this level (see Settings). */
 export const LEVELS: { level: Level; label: string; emoji: string; blurb: string; heat: 0 | 1 | 2 }[] = [
-  { level: 'light', label: 'Light', emoji: '🌤️', blurb: 'Fun and easy, for any day', heat: 0 },
+  { level: 'light', label: 'Light', emoji: '☀️', blurb: 'Fun and easy, for any day', heat: 0 },
   { level: 'deep', label: 'Deep', emoji: '🌙', blurb: 'Closer, slower and more honest', heat: 0 },
-  { level: 'flirty', label: 'Flirty', emoji: '😏', blurb: 'Playful and a little cheeky', heat: 1 },
+  { level: 'flirty', label: 'Flirty', emoji: '😈', blurb: 'Playful and a little cheeky', heat: 1 },
   { level: 'erotic', label: 'Erotic', emoji: '🔥', blurb: 'Desire, intimacy and what you both want. 18+', heat: 2 },
 ];
 

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Pressable, ScrollView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, ScrollView, useWindowDimensions, useColorScheme, View, type LayoutChangeEvent } from 'react-native';
 
+import { Image } from 'expo-image';
+
+import { DUO } from '@/components/animal-art';
+import { CoverLeaves, PaperGrain, WaitingCamera } from '@/components/book-art';
+import { ChatExcerpt } from '@/components/chat-excerpt';
 import { HeartShape, useReducedMotion } from '@/components/hero';
 import { Photo } from '@/components/photo';
 import { Glyph, Hand, Row, T } from '@/components/ui';
@@ -8,7 +13,8 @@ import { useArrowKeys } from '@/lib/arrow-keys';
 import { longDate, parseISODate } from '@/lib/dates';
 import { useDesk } from '@/lib/desk';
 import type { MemoryComment } from '@/lib/memory-comments';
-import { radius, space, useColors } from '@/lib/theme';
+import { COVER_COLORS, type BookCover } from '@/lib/memory-extras';
+import { mix, radius, space, useColors } from '@/lib/theme';
 import type { Memory } from '@/lib/types';
 
 /** The album's paper and ink. The same in light and dark, like a real book. */
@@ -43,6 +49,9 @@ type Props = {
   onComment: (m: Memory) => void;
   onDeleteComment: (c: MemoryComment) => void;
   onAdd: () => void;
+  cover: BookCover;
+  /** Opens the cover's editor. Missing until love-notes.sql has run. */
+  onEditCover?: () => void;
   bottomInset: number;
 };
 
@@ -247,8 +256,11 @@ function PageView(p: PageProps) {
   return <MemoryPage {...p} memory={p.page.memory} number={p.page.number} />;
 }
 
+/** The cover's colour, darkened enough to read on a white button. */
+const inkOnWhite = (tint: string) => mix(tint, '#101010', 0.45);
+
 /** The spine on the left, with stitches, and the paper. */
-function Paper({ children, tint }: { children: ReactNode; tint?: string }) {
+function Paper({ children, tint, page = 0 }: { children: ReactNode; tint?: string; page?: number }) {
   return (
     <View
       style={{
@@ -267,6 +279,7 @@ function Paper({ children, tint }: { children: ReactNode; tint?: string }) {
         shadowOffset: { width: 2, height: 4 },
         elevation: 4,
       }}>
+      {tint ? null : <PaperGrain page={page} />}
       <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 22, backgroundColor: tint ? 'rgba(0,0,0,0.18)' : PAPER.binding, justifyContent: 'space-evenly', alignItems: 'center' }}>
         {Array.from({ length: 9 }, (_, i) => (
           <View key={i} style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: tint ? 'rgba(255,255,255,0.45)' : PAPER.muted, opacity: 0.7 }} />
@@ -278,43 +291,65 @@ function Paper({ children, tint }: { children: ReactNode; tint?: string }) {
   );
 }
 
-function Cover({ myName, partnerName, togetherSince, memoryCount, onOpenBook, onNewest }: PageProps) {
+function Cover({ myName, partnerName, togetherSince, memoryCount, onOpenBook, onNewest, cover, onEditCover }: PageProps) {
   const c = useColors();
   const { wide } = useDesk();
   const since = togetherSince ? parseISODate(togetherSince).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : null;
+  const picked = COVER_COLORS.find((k) => k.key === cover.color)?.color ?? null;
+  const dark = useColorScheme() === 'dark';
+  // Dark themes have a bright accent, which is too much for a whole cover.
+  const tint = picked ?? (dark ? mix(c.accent, c.page, 0.6) : c.accent);
+  const ink = picked || dark ? '#FFFFFF' : c.onAccent;
+  const photo = cover.art === 'photo' ? cover.photo_path : null;
   return (
-    <Paper tint={c.accent}>
+    <Paper tint={tint}>
+      {cover.art === 'leaves' ? <CoverLeaves color={ink} /> : null}
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md }}>
-        <View style={{ borderWidth: 2, borderColor: 'rgba(255,255,255,0.55)', borderRadius: radius.lg, paddingVertical: space.xl, paddingHorizontal: space.lg, alignItems: 'center', gap: space.sm, alignSelf: wide ? 'center' : 'stretch', minWidth: wide ? 460 : undefined }}>
-          <HeartShape size={54} color="rgba(255,255,255,0.9)" />
-          <Hand size={34} color={c.onAccent} style={{ textAlign: 'center' }}>
-            Our memory book
+        <View style={{ borderWidth: 2, borderColor: 'rgba(255,255,255,0.55)', borderRadius: radius.lg, paddingVertical: photo ? space.lg : space.xl, paddingHorizontal: space.lg, alignItems: 'center', gap: space.sm, alignSelf: wide ? 'center' : 'stretch', minWidth: wide ? 460 : undefined }}>
+          {photo ? (
+            <View style={{ padding: 8, paddingBottom: 20, backgroundColor: PAPER.polaroid, transform: [{ rotate: '-2deg' }], marginBottom: space.sm }}>
+              <Photo path={photo} style={{ width: 144, height: 144 }} label="The photo on the cover" />
+            </View>
+          ) : cover.art === 'us' ? (
+            <Image source={DUO} style={{ width: 144, height: 144 }} contentFit="contain" accessibilityLabel="The kangaroo and the panda, arm in arm" />
+          ) : (
+            <HeartShape size={54} color="rgba(255,255,255,0.9)" />
+          )}
+          <Hand size={32} color={ink} style={{ textAlign: 'center' }}>
+            {cover.title || 'Our memory book'}
           </Hand>
-          <Hand size={22} color={c.onAccent} style={{ textAlign: 'center', opacity: 0.9 }}>
+          <Hand size={22} color={ink} style={{ textAlign: 'center', opacity: 0.9 }}>
             {myName} & {partnerName}
           </Hand>
           {since ? (
-            <T variant="small" color={c.onAccent} style={{ opacity: 0.85, textAlign: 'center' }}>
+            <T variant="small" color={ink} style={{ opacity: 0.85, textAlign: 'center' }}>
               Together since {since}
             </T>
           ) : null}
         </View>
-        <T variant="small" color={c.onAccent} style={{ opacity: 0.85, textAlign: 'center' }}>
+        <T variant="small" color={ink} style={{ opacity: 0.85, textAlign: 'center' }}>
           {memoryCount === 0 ? 'No pages yet. Add your first memory.' : `${memoryCount} ${memoryCount === 1 ? 'page' : 'pages'} of you two. ${wide ? 'The arrow keys turn the page.' : 'Swipe to turn the page.'}`}
         </T>
-        {memoryCount > 0 ? (
-          <View style={{ gap: space.sm, alignSelf: wide ? 'center' : 'stretch', minWidth: wide ? 320 : undefined }}>
-            <CoverButton label="Open the book" onPress={onOpenBook} solid />
-            {memoryCount > 1 ? <CoverButton label="Go to the newest page" onPress={onNewest} /> : null}
-          </View>
-        ) : null}
+        <View style={{ gap: space.sm, alignSelf: wide ? 'center' : 'stretch', minWidth: wide ? 320 : undefined }}>
+          {memoryCount > 0 ? <CoverButton label="Open the book" onPress={onOpenBook} solid tint={tint} ink={ink} /> : null}
+          {memoryCount > 1 ? <CoverButton label="Go to the newest page" onPress={onNewest} tint={tint} ink={ink} /> : null}
+        </View>
       </View>
+      {onEditCover ? (
+        <Pressable
+          onPress={onEditCover}
+          accessibilityRole="button"
+          accessibilityLabel="Change the cover"
+          hitSlop={8}
+          style={({ pressed }) => ({ position: 'absolute', right: 12, top: 12, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.22)', opacity: pressed ? 0.7 : 1 })}>
+          <Glyph name="edit" color={ink} size={18} />
+        </Pressable>
+      ) : null}
     </Paper>
   );
 }
 
-function CoverButton({ label, onPress, solid }: { label: string; onPress: () => void; solid?: boolean }) {
-  const c = useColors();
+function CoverButton({ label, onPress, solid, tint, ink }: { label: string; onPress: () => void; solid?: boolean; tint: string; ink: string }) {
   return (
     <Pressable
       onPress={onPress}
@@ -322,13 +357,13 @@ function CoverButton({ label, onPress, solid }: { label: string; onPress: () => 
       style={({ pressed }) => ({
         alignItems: 'center',
         paddingVertical: 12,
-        borderRadius: radius.pill,
-        backgroundColor: solid ? 'rgba(255,255,255,0.92)' : 'transparent',
+        borderRadius: radius.md,
+        backgroundColor: solid ? 'rgba(255,255,255,0.94)' : 'transparent',
         borderWidth: solid ? 0 : 1.5,
         borderColor: 'rgba(255,255,255,0.7)',
         opacity: pressed ? 0.8 : 1,
       })}>
-      <T style={{ fontWeight: '700' }} color={solid ? c.accent : c.onAccent}>
+      <T style={{ fontWeight: '700' }} color={solid ? inkOnWhite(tint) : ink}>
         {label}
       </T>
     </Pressable>
@@ -436,9 +471,25 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
           </Hand>
         </Pressable>
       ) : (
-        <View style={{ backgroundColor: PAPER.polaroid, padding: space.lg, width: '88%', transform: [{ rotate: tilt }], alignItems: 'center', gap: space.sm, elevation: 2, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 5, shadowOffset: { width: 1, height: 2 } }}>
+        <View style={{ backgroundColor: PAPER.polaroid, padding: space.lg, width: '92%', transform: [{ rotate: m.chat?.length ? '0deg' : tilt }], alignItems: 'center', gap: space.md, elevation: 2, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 5, shadowOffset: { width: 1, height: 2 } }}>
           <Tape color={tape} side="left" />
-          <T style={{ fontSize: 44, lineHeight: 54 }}>💞</T>
+          {m.chat?.length ? (
+            <ChatExcerpt lines={m.chat} userId={userId} partnerName={partnerName} ink={PAPER.ink} />
+          ) : (
+            <View style={{ alignSelf: 'stretch', alignItems: 'center', gap: 6, paddingVertical: space.lg, borderWidth: 1.5, borderStyle: 'dashed', borderColor: PAPER.edge, borderRadius: 10 }}>
+              <WaitingCamera accent={c.accent} />
+              <Hand size={16} color={PAPER.muted} style={{ textAlign: 'center' }}>
+                A memory waiting to be captured.
+              </Hand>
+              {m.created_by === userId ? (
+                <Pressable onPress={() => onEdit(m)} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.sm, backgroundColor: pressed ? PAPER.edge : PAPER.page })}>
+                  <T variant="small" color={PAPER.ink} style={{ fontWeight: '700' }}>
+                    Add a photo
+                  </T>
+                </Pressable>
+              ) : null}
+            </View>
+          )}
           <Hand size={22} color={PAPER.ink} style={{ textAlign: 'center' }}>
             {m.caption}
           </Hand>
@@ -448,6 +499,7 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
   );
   const words = (
     <>
+      {m.photo_path && m.chat?.length ? <ChatExcerpt lines={m.chat} userId={userId} partnerName={partnerName} ink={PAPER.ink} /> : null}
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', marginTop: space.xs }}>
         <View style={{ flex: 1, gap: 2 }}>
           {m.place ? (
@@ -533,7 +585,7 @@ function MemoryPage({ memory: m, number, userId, partnerName, comments, comments
   );
 
   return (
-    <Paper>
+    <Paper page={number}>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.md, gap: space.md, ...(wide && { flexGrow: 1, justifyContent: 'space-between' }) }} showsVerticalScrollIndicator={false}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Hand size={16} color={PAPER.muted}>

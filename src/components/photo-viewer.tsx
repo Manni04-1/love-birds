@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, Modal, PanResponder, Pressable, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -140,7 +140,15 @@ function ZoomablePhoto({ photo, onSwipe, onTap, onTouch }: { photo: ViewerPhoto;
  * Photos shown full screen on black. Swipe between them, pinch or double tap to zoom,
  * tap to hide the captions. With slideshow on, they play by themselves.
  */
-export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { photos: ViewerPhoto[]; start: number | null; onClose: () => void; slideshow?: boolean; noSave?: boolean }) {
+export function PhotoViewer({ photos, start, onClose, slideshow, noSave, footer }: {
+  photos: ViewerPhoto[];
+  start: number | null;
+  onClose: () => void;
+  slideshow?: boolean;
+  noSave?: boolean;
+  /** Buttons under the caption for the photo on screen, such as a heart and its comments. */
+  footer?: (photo: ViewerPhoto) => ReactNode;
+}) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const [index, setIndex] = useState(start ?? 0);
@@ -192,6 +200,7 @@ export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { pho
 
   if (!open) return null;
   const photo = photos[Math.min(index, photos.length - 1)];
+  const extras = footer?.(photo) ?? null;
   // How saving went, for the photo on screen.
   const saved = saving?.path === photo.path ? saving : null;
 
@@ -290,10 +299,13 @@ export function PhotoViewer({ photos, start, onClose, slideshow, noSave }: { pho
                 </T>
               </View>
             )}
-            {(photo.caption || photo.note) && (
-              <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: insets.bottom + 24, backgroundColor: 'rgba(0,0,0,0.5)', gap: 4 }}>
-                {photo.caption ? <T color="#FFFFFF" style={{ fontWeight: '600' }}>{photo.caption}</T> : null}
-                {photo.note ? <T variant="small" color="rgba(255,255,255,0.8)">{photo.note}</T> : null}
+            {(photo.caption || photo.note || extras) && (
+              <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: insets.bottom + 24, backgroundColor: 'rgba(0,0,0,0.5)', gap: 4 }}>
+                <View pointerEvents="none" style={{ gap: 4 }}>
+                  {photo.caption ? <T color="#FFFFFF" style={{ fontWeight: '600' }}>{photo.caption}</T> : null}
+                  {photo.note ? <T variant="small" color="rgba(255,255,255,0.8)">{photo.note}</T> : null}
+                </View>
+                {extras}
               </View>
             )}
           </>

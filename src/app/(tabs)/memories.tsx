@@ -2,29 +2,33 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from '@/lib/alert';
 import { reportProblem } from '@/lib/crash-reports';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AppState, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AppState, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
-import { LiquidHeart } from '@/components/chat-feel';
+import { CoverEditor } from '@/components/cover-editor';
 import { Photo } from '@/components/photo';
-import { PhotoAlbum, type AlbumPhoto, type AlbumSource } from '@/components/photo-album';
+import { NO_FILTER, PhotoAlbum, type AlbumFilter, type AlbumPhoto, type AlbumSource } from '@/components/photo-album';
 import { MemoryBook } from '@/components/memory-book';
+import { MemoryDetail } from '@/components/memory-detail';
+import { MemoryTimeline } from '@/components/memory-timeline';
+import { PlacesJournal } from '@/components/places-journal';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
-import { Button, Empty, ErrorText, Field, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
+import { Button, ErrorText, Field, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { parseISODate, shortDate, toISODate, today } from '@/lib/dates';
+import { useBookCover, usePlaceBadges } from '@/lib/memory-extras';
 import { seeMemories } from '@/lib/new-memories';
 import { pageWidth, useDesk } from '@/lib/desk';
 import { go } from '@/lib/go';
 import { likeDailyPhoto } from '@/lib/daily';
 import { useMemoryComments, type MemoryComment } from '@/lib/memory-comments';
 import { useCouple } from '@/lib/session';
+import type { SpecialDay } from '@/lib/special-days';
+import { useMilestones } from '@/lib/story';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { radius, space, tabBarInset, useColors } from '@/lib/theme';
 import type { Memory } from '@/lib/types';
-
-const monthOf = (iso: string) => parseISODate(iso).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
 type Mode = 'book' | 'timeline' | 'album' | 'places';
 const MODES: { key: Mode; label: string }[] = [
@@ -125,12 +129,16 @@ export default function Memories() {
   const [albumNote, setAlbumNote] = useState('');
   // The memory to scroll to on Timeline after "Open the memory" in the photos.
   const [focusId, setFocusId] = useState<string | null>(null);
-  const timelineRef = useRef<FlatList<Memory>>(null);
-  // The same on a computer, where the timeline goes month by month.
   const { wide } = useDesk();
-  const wideRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const monthTops = useRef(new Map<string, number>());
-  const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number; slideshow?: boolean } | null>(null);
+  const { milestones } = useMilestones(coupleId, 'memories');
+  const book = useBookCover(coupleId);
+  const badges = usePlaceBadges(coupleId);
+  const [editingCover, setEditingCover] = useState(false);
+  const [filter, setFilter] = useState<AlbumFilter>(NO_FILTER);
+  // The memory opened up, and the one to come back to after looking at its photo.
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [backTo, setBackTo] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number; slideshow?: boolean; album?: boolean } | null>(null);
 
   const load = useCallback(async () => {
     if (!coupleId) return;
@@ -239,12 +247,16 @@ export default function Memories() {
     };
   }, [mode]);
 
+  const loadCover = book.load;
+  const loadBadges = badges.load;
   useFocusEffect(
     useCallback(() => {
       load();
       loadExtra();
+      loadCover();
+      loadBadges();
       seeMemories();
-    }, [load, loadExtra]),
+    }, [load, loadExtra, loadCover, loadBadges]),
   );
 
   const memoryPhotos = useMemo<ViewerPhoto[]>(
@@ -267,7 +279,14 @@ export default function Memories() {
       }));
     return [...own, ...extra].sort((a, b) => b.day.localeCompare(a.day));
   }, [memories, extra, userId0]);
-  const album = useMemo(() => allPhotos.filter((p) => source === 'all' || p.source === source), [allPhotos, source]);
+  const album = useMemo(() => 
+    allPhotos.filter(
+      (p) =>
+        (source === 'all' || p.source === source) &&
+        (!filter.hearts || p.hearted) &&
+        (filter.who === 'all' || p.mine === (filter.who === 'mine')) &&
+        (!filter.year || p.day.startsWith(filter.year)),
+    ), [allPhotos, source, filter]);
   const onThisDay = useMemo(() => {
     const t = today();
     return memories.filter((m) => {
@@ -275,23 +294,6 @@ export default function Memories() {
       return d.getMonth() === t.getMonth() && d.getDate() === t.getDate() && d.getFullYear() < t.getFullYear();
     });
   }, [memories]);
-  const months = useMemo(() => {
-    const groups = new Map<string, Memory[]>();
-    for (const m of memories) {
-      const key = monthOf(m.happened_on);
-      groups.set(key, [...(groups.get(key) ?? []), m]);
-    }
-    return [...groups.entries()];
-  }, [memories]);
-  const places = useMemo(() => {
-    const groups = new Map<string, Memory[]>();
-    for (const m of memories) {
-      const key = m.place?.trim() || 'Somewhere special';
-      groups.set(key, [...(groups.get(key) ?? []), m]);
-    }
-    return [...groups.entries()].sort((a, b) => (a[0] === 'Somewhere special' ? 1 : b[0] === 'Somewhere special' ? -1 : b[1].length - a[1].length || a[0].localeCompare(b[0])));
-  }, [memories]);
-
   // A note above the photos goes away by itself after a few seconds.
   useEffect(() => {
     if (!albumNote) return;
@@ -299,21 +301,12 @@ export default function Memories() {
     return () => clearTimeout(t);
   }, [albumNote]);
 
-  // After "Open the memory" in the photos, bring that memory into view on Timeline.
+  // The ring around a memory opened from the photos fades after a moment.
   useEffect(() => {
     if (mode !== 'timeline' || !focusId) return;
-    const index = memories.findIndex((m) => m.id === focusId);
-    if (index < 0) return;
-    const t = setTimeout(() => {
-      if (wide) wideRef.current?.scrollTo({ y: monthTops.current.get(monthOf(memories[index].happened_on)) ?? 0, animated: true });
-      else timelineRef.current?.scrollToIndex({ index, viewPosition: 0.1, animated: true });
-    }, 250);
-    const clear = setTimeout(() => setFocusId(null), 2600);
-    return () => {
-      clearTimeout(t);
-      clearTimeout(clear);
-    };
-  }, [mode, focusId, memories, wide]);
+    const t = setTimeout(() => setFocusId(null), 3200);
+    return () => clearTimeout(t);
+  }, [mode, focusId]);
 
   useEffect(() => {
     if (!coupleId) return;
@@ -419,64 +412,13 @@ export default function Memories() {
     ]);
   }
 
-  const memoryCard = (m: Memory) => {
-    const loved = !!m.memory_loves?.some((l) => l.user_id === userId);
-    const partnerLoved = !!m.memory_loves?.some((l) => l.user_id !== userId);
-    return (
-      <Pressable
-        onLongPress={() => confirmDelete(m)}
-        style={{ backgroundColor: c.surface, borderColor: focusId === m.id ? c.accent : c.line, borderWidth: focusId === m.id ? 2 : 1, borderRadius: radius.xl, overflow: 'hidden' }}>
-        {m.photo_path && (
-          <Pressable onPress={() => openMemoryPhoto(m)} onLongPress={() => confirmDelete(m)} accessibilityRole="imagebutton" accessibilityLabel={`Open photo: ${m.caption}`}>
-            <Photo path={m.photo_path} style={{ width: '100%', aspectRatio: 4 / 3 }} label={m.caption} />
-          </Pressable>
-        )}
-        <View style={{ padding: space.lg, gap: 6 }}>
-          <T variant="strong" style={{ fontWeight: '600' }}>
-            {m.caption}
-          </T>
-          <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <T variant="fine" style={{ flex: 1 }}>
-              {shortDate(m.happened_on)}
-              {m.place ? ` · ${m.place}` : ''} · {m.created_by === userId ? 'by you' : `by ${partner.name}`}
-            </T>
-            {m.created_by === userId && (
-              <Pressable
-                onPress={() => editMemory(m.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit memory: ${m.caption}`}
-                hitSlop={6}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.surface2, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
-                <Glyph name="edit" color={c.muted} size={15} />
-                <T variant="small" muted style={{ fontWeight: '700' }}>
-                  Edit
-                </T>
-              </Pressable>
-            )}
-            <Pressable
-              onPress={() => toggleLove(m)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: loved }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: loved ? c.accentSoft : c.surface2, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
-              {loved ? <LiquidHeart animate={newHearts.has(`m-${m.id}`)} size={15} /> : <Glyph name="heartOutline" color={c.muted} size={15} />}
-              <T variant="small" color={loved ? c.accent : c.muted} style={{ fontWeight: '700' }}>
-                {loved ? 'Loved' : 'Love'}
-              </T>
-            </Pressable>
-          </Row>
-          {partnerLoved && <T variant="fine">{partner.name} loved this</T>}
-        </View>
-      </Pressable>
-    );
-  };
-
   const onThisDayCard = onThisDay.length ? (
-    <View style={{ backgroundColor: c.accentSoft, borderRadius: radius.xl, padding: space.lg, gap: space.sm, marginBottom: space.sm }}>
-      <T variant="eyebrow">On this day</T>
+    <View style={{ backgroundColor: c.accentSoft, borderRadius: radius.lg, padding: space.lg, gap: space.sm }}>
+      <T variant="strong">On this day</T>
       {onThisDay.map((m) => {
         const years = today().getFullYear() - parseISODate(m.happened_on).getFullYear();
         return (
-          <Pressable key={m.id} onPress={() => (m.photo_path ? openMemoryPhoto(m) : undefined)} accessibilityRole={m.photo_path ? 'button' : undefined}>
+          <Pressable key={m.id} onPress={() => setDetailId(m.id)} accessibilityRole="button">
             <Row gap={space.md}>
               {m.photo_path ? <Photo path={m.photo_path} style={{ width: 64, height: 64, borderRadius: radius.md }} label={m.caption} /> : <T style={{ fontSize: 30, lineHeight: 36 }}>💞</T>}
               <View style={{ flex: 1, gap: 2 }}>
@@ -492,56 +434,13 @@ export default function Memories() {
     </View>
   ) : undefined;
 
-  const timeline = (
-    <FlatList
-      ref={timelineRef}
-      data={memories}
-      onScrollToIndexFailed={({ index, averageItemLength }) => {
-        // Rows haven't been measured that far down yet: jump near it, then try again.
-        timelineRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
-        setTimeout(() => timelineRef.current?.scrollToIndex({ index, viewPosition: 0.1, animated: true }), 120);
-      }}
-      keyExtractor={(m) => m.id}
-      contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, paddingBottom: tabBarInset + space.xl, gap: space.md }}
-      ListEmptyComponent={loaded ? <Empty>No memories yet. Tap + to save your first one together.</Empty> : undefined}
-      ListHeaderComponent={onThisDayCard}
-      renderItem={({ item: m, index }) => {
-        const showMonth = index === 0 || monthOf(memories[index - 1].happened_on) !== monthOf(m.happened_on);
-        return (
-          <View style={{ gap: space.sm }}>
-            {showMonth && (
-              <T variant="strong" muted style={{ marginTop: index ? space.sm : 0 }}>
-                {monthOf(m.happened_on)}
-              </T>
-            )}
-            {memoryCard(m)}
-          </View>
-        );
-      }}
-    />
-  );
+  const detail = memories.find((m) => m.id === detailId) ?? null;
 
-  // On a computer, each month is a row of cards instead of one long column.
-  const wideTimeline = (
-    <ScrollView ref={wideRef} contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.lg }}>
-      {onThisDayCard}
-      {loaded && !memories.length && <Empty>No memories yet. Click + to save your first one together.</Empty>}
-      {months.map(([month, list]) => (
-        <View key={month} style={{ gap: space.sm }} onLayout={(e) => monthTops.current.set(month, e.nativeEvent.layout.y)}>
-          <T variant="strong" muted>
-            {month}
-          </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md, alignItems: 'flex-start' }}>
-            {list.map((m) => (
-              <View key={m.id} style={{ width: `calc((100% - ${space.md * 2}px) / 3)` as never }}>
-                {memoryCard(m)}
-              </View>
-            ))}
-          </View>
-        </View>
-      ))}
-    </ScrollView>
-  );
+  /** An anniversary, birthday or moment from your story, tapped on the timeline. */
+  function openMoment(m: SpecialDay) {
+    if (m.link) router.push(m.link as never);
+    else if (m.kind !== 'birthday') router.push('/our-story');
+  }
 
   const albumView = (
     <View style={{ flex: 1 }}>
@@ -555,6 +454,10 @@ export default function Memories() {
         all={allPhotos}
         source={source}
         onSource={setSource}
+        filter={filter}
+        onFilter={setFilter}
+        onOpenOne={(photos, start) => setViewer({ photos, start, album: true })}
+        onNote={setAlbumNote}
         loaded={loaded && extraState !== 'loading'}
         failed={loadFailed && extraState === 'failed'}
         onRetry={() => {
@@ -564,7 +467,7 @@ export default function Memories() {
         }}
         newHearts={newHearts}
         partnerName={partner.name}
-        onOpen={(index) => setViewer({ photos: album, start: index })}
+        onOpen={(index) => setViewer({ photos: album, start: index, album: true })}
         onHeart={heartPhoto}
         onShowInChat={(p) => p.messageId && go({ pathname: '/chat', params: { msg: p.messageId } })}
         onOpenMemory={(p) => {
@@ -577,43 +480,41 @@ export default function Memories() {
     </View>
   );
 
-  const placesView = (
-    <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, paddingBottom: tabBarInset + space.xl, gap: space.md, ...(wide && { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' }) }}>
-      {loaded && !memories.length && <Empty>No memories yet. Add a place when you save one and it will gather here.</Empty>}
-      {places.map(([place, list]) => {
-        const photos: ViewerPhoto[] = list.filter((m) => m.photo_path).map((m) => ({ path: m.photo_path!, caption: m.caption, note: [shortDate(m.happened_on), place].join(' · ') }));
-        return (
-          <View key={place} style={{ ...(wide && { width: `calc((100% - ${space.md}px) / 2)` as never }), backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: radius.xl, padding: space.lg, gap: space.sm }}>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Row gap={space.sm} style={{ flex: 1 }}>
-                <T style={{ fontSize: 20, lineHeight: 26 }}>📍</T>
-                <T variant="strong" style={{ flex: 1 }} numberOfLines={1}>
-                  {place}
-                </T>
-              </Row>
-              <T variant="fine">
-                {list.length} {list.length === 1 ? 'memory' : 'memories'}
-              </T>
-            </Row>
-            {photos.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-                {photos.map((p, i) => (
-                  <Pressable key={`${p.path}-${i}`} onPress={() => setViewer({ photos, start: i })} accessibilityRole="imagebutton" accessibilityLabel={`Open photo: ${p.caption}`}>
-                    <Photo path={p.path} style={{ width: 96, height: 96, borderRadius: radius.md }} label={p.caption ?? undefined} />
-                  </Pressable>
-                ))}
-              </ScrollView>
-            )}
-            {list.map((m) => (
-              <T key={m.id} variant="small" muted numberOfLines={1}>
-                {shortDate(m.happened_on)} · {m.caption}
-              </T>
-            ))}
-          </View>
-        );
-      })}
-    </ScrollView>
-  );
+  /** Under a photo opened from the album: its heart, and the memory it belongs to with its comments. */
+  function photoFooter(shown: ViewerPhoto) {
+    const p = allPhotos.find((x) => x.key === (shown as AlbumPhoto).key);
+    if (!p) return null;
+    const canHeart = p.source !== 'daily' || !p.mine;
+    const count = p.memoryId ? (notes.comments.get(p.memoryId)?.length ?? 0) : 0;
+    const pill = { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)' } as const;
+    if (!canHeart && !p.memoryId) return null;
+    return (
+      <Row gap={space.sm} style={{ marginTop: 8, flexWrap: 'wrap' }}>
+        {canHeart ? (
+          <Pressable onPress={() => heartPhoto(p)} accessibilityRole="button" accessibilityState={{ selected: p.hearted }} accessibilityLabel={p.hearted ? 'Take the heart off' : 'Give it a heart'} style={pill}>
+            <Glyph name={p.hearted ? 'heart' : 'heartOutline'} color={p.hearted ? '#FF6FAE' : '#FFFFFF'} size={18} />
+            <T variant="small" color="#FFFFFF" style={{ fontWeight: '700' }}>
+              {p.hearted ? 'Loved' : 'Love'}
+            </T>
+          </Pressable>
+        ) : null}
+        {p.memoryId ? (
+          <Pressable
+            onPress={() => {
+              setViewer(null);
+              setDetailId(p.memoryId!);
+            }}
+            accessibilityRole="button"
+            style={pill}>
+            <Glyph name="chat" color="#FFFFFF" size={18} />
+            <T variant="small" color="#FFFFFF" style={{ fontWeight: '700' }}>
+              {count ? `${count} ${count === 1 ? 'comment' : 'comments'}` : 'Comment'}
+            </T>
+          </Pressable>
+        ) : null}
+      </Row>
+    );
+  }
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page }}>
@@ -670,20 +571,40 @@ export default function Memories() {
                 }}
                 onDeleteComment={confirmDeleteComment}
                 onAdd={() => router.push('/new-memory')}
+                cover={book.cover}
+                onEditCover={book.ready ? () => setEditingCover(true) : undefined}
                 bottomInset={tabBarInset + space.sm}
               />
             </BookBoundary>
           ) : null
         ) : mode === 'timeline' ? (
-          wide ? (
-            wideTimeline
-          ) : (
-            timeline
-          )
+          <MemoryTimeline
+            memories={memories}
+            milestones={milestones}
+            userId={userId}
+            partnerName={partner.name}
+            togetherSince={couple.together_since}
+            myBirthday={profile.birthday}
+            partnerBirthday={partner.birthday}
+            loaded={loaded}
+            commentCount={(id) => notes.comments.get(id)?.length ?? 0}
+            focusId={focusId}
+            onOpen={(m) => setDetailId(m.id)}
+            onMoment={openMoment}
+            header={onThisDayCard}
+          />
         ) : mode === 'album' ? (
           albumView
         ) : (
-          placesView
+          <PlacesJournal
+            memories={memories}
+            loaded={loaded}
+            badges={badges}
+            onOpen={(m) => setDetailId(m.id)}
+            onOpenPhoto={(list, m) =>
+              setViewer({ photos: list.map((x) => ({ path: x.photo_path!, caption: x.caption, note: [shortDate(x.happened_on), x.place].filter(Boolean).join(' · ') })), start: list.indexOf(m) })
+            }
+          />
         )}
       </View>
       <Sheet open={commenting !== null} onClose={() => setCommenting(null)}>
@@ -697,7 +618,36 @@ export default function Memories() {
         <ErrorText>{commentError}</ErrorText>
         <Button title="Add to the page" onPress={sendComment} loading={sending} disabled={!draft.trim()} />
       </Sheet>
-      <PhotoViewer photos={viewer?.photos ?? []} start={viewer ? viewer.start : null} slideshow={viewer?.slideshow} onClose={() => setViewer(null)} />
+      <MemoryDetail
+        memory={detail}
+        userId={userId}
+        partnerName={partner.name}
+        comments={detail ? (notes.comments.get(detail.id) ?? []) : []}
+        commentsReady={notes.ready}
+        newHeart={!!detail && newHearts.has(`m-${detail.id}`)}
+        onClose={() => setDetailId(null)}
+        onOpenPhoto={(m) => {
+          setDetailId(null);
+          setBackTo(m.id);
+          openMemoryPhoto(m);
+        }}
+        onToggleLove={toggleLove}
+        onEdit={(m) => {
+          setDetailId(null);
+          editMemory(m.id);
+        }}
+        onDelete={confirmDelete}
+        onAddComment={(m, body) => notes.add(m.id, body)}
+        onDeleteComment={confirmDeleteComment}
+      />
+      <CoverEditor open={editingCover} cover={book.cover} photos={memoryPhotos.map((p) => p.path)} onSave={book.save} onClose={() => setEditingCover(false)} />
+      <PhotoViewer photos={viewer?.photos ?? []} start={viewer ? viewer.start : null} slideshow={viewer?.slideshow}
+        footer={viewer?.album ? photoFooter : undefined}
+        onClose={() => {
+          setViewer(null);
+          if (backTo) setDetailId(backTo);
+          setBackTo(null);
+        }} />
     </SafeAreaView>
   );
 }

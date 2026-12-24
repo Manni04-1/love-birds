@@ -18,27 +18,45 @@ export const STICKER_CAPTIONS: { key: string; text: string; extra: string }[] = 
   { key: 'come-home', text: 'Come home', extra: '🏠' },
   { key: 'you-got-this', text: 'You got this', extra: '💪' },
   { key: 'hehe', text: 'Hehe', extra: '😜' },
+  { key: 'thank-you', text: 'Thank you', extra: '💐' },
+  { key: 'so-excited', text: 'So excited!', extra: '🤩' },
+  { key: 'sulking', text: 'I’m sulking', extra: '💢' },
+  { key: 'behave', text: 'Behave…', extra: '😈' },
 ];
 
-export type ParsedSticker = { animal: string; emoji: string; text: string; extra: string };
+/** The two of you together on one sticker. Saved like an animal, as duo:caption. */
+export const DUO_KEY = 'duo';
+
+/** Captions where a drawn animal looks sad, and where it waves from close up. The rest are happy. */
+const SAD = ['miss-you', 'sorry', 'sulking', 'come-home'];
+const CLOSE = ['good-morning', 'on-my-way', 'you-got-this', 'proud-of-you', 'hehe', 'behave', 'thinking-of-you', 'thank-you', 'busy'];
+
+export type StickerMood = 'happy' | 'sad' | 'close';
+
+export type ParsedSticker = { animal: string; emoji: string; text: string; extra: string; mood: StickerMood };
 
 /** Reads a saved sticker such as lion:miss-you. Unknown parts fall back gently. */
 export function parseSticker(sticker: string | null | undefined): ParsedSticker | null {
   if (!sticker) return null;
   const [animal, caption] = sticker.split(':');
-  // A hug from the chat is saved as hug:animal, with the animal of whoever sent it.
-  if (animal === 'hug') return { animal: caption, emoji: ANIMALS.find((x) => x.key === caption)?.emoji ?? '🦜', text: 'Sent a hug', extra: '🤗' };
+  // A hug or a kiss from the chat is saved as hug:animal or kiss:animal, with the animal of whoever sent it.
+  if (animal === 'hug' || animal === 'kiss')
+    return { animal: caption, emoji: ANIMALS.find((x) => x.key === caption)?.emoji ?? '🦜', text: animal === 'hug' ? 'Sent a hug' : 'Sent a kiss', extra: animal === 'hug' ? '🤗' : '💋', mood: 'happy' };
   const a = ANIMALS.find((x) => x.key === animal);
   const cap = STICKER_CAPTIONS.find((x) => x.key === caption);
   return {
     animal,
-    emoji: a?.emoji ?? '🦜',
+    emoji: animal === DUO_KEY ? '💑' : (a?.emoji ?? '🦜'),
     text: cap?.text ?? (caption ? caption.replace(/-/g, ' ') : ''),
     extra: cap?.extra ?? '💕',
+    mood: SAD.includes(caption) ? 'sad' : CLOSE.includes(caption) ? 'close' : 'happy',
   };
 }
 
-/** The animal of whoever sent a hug, or null when this isn't a hug. */
-export function hugFrom(sticker: string | null | undefined): string | null {
-  return sticker?.startsWith('hug:') ? sticker.slice(4) : null;
+export type Touch = 'hug' | 'kiss';
+
+/** A hug or a kiss sent in the chat and the animal of whoever sent it, or null when it's neither. */
+export function touchOf(sticker: string | null | undefined): { kind: Touch; from: string } | null {
+  const m = /^(hug|kiss):(.+)$/.exec(sticker ?? '');
+  return m ? { kind: m[1] as Touch, from: m[2] } : null;
 }

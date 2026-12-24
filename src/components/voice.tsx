@@ -9,7 +9,7 @@ import {
 } from 'expo-audio';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, View } from 'react-native';
 
 import { Glyph, IconButton, Row, T } from '@/components/ui';
@@ -59,7 +59,20 @@ function RedDot() {
  * it appears (ask for the microphone first). It stops by itself after five minutes, and pauses
  * when you leave the chat, so nothing is recorded behind your back.
  */
-export function VoiceRecorder({ onSend, onClose }: { onSend: (uri: string, ms: number) => Promise<boolean>; onClose: (note?: string) => void }) {
+export type RecorderHandle = { send: () => void; cancel: () => void };
+
+export function VoiceRecorder({
+  ref,
+  onSend,
+  onClose,
+  slide,
+}: {
+  ref?: Ref<RecorderHandle>;
+  onSend: (uri: string, ms: number) => Promise<boolean>;
+  onClose: (note?: string) => void;
+  /** Set while you record by holding the mic: how far left your finger has slid. The bar then sits inside the message row. */
+  slide?: Animated.Value;
+}) {
   const c = useColors();
   const recorder = useAudioRecorder(OPTIONS);
   const [phase, setPhase] = useState<Phase>('starting');
@@ -140,7 +153,12 @@ export function VoiceRecorder({ onSend, onClose }: { onSend: (uri: string, ms: n
   }
 
   async function send() {
-    if (phase === 'starting' || phase === 'sending') return;
+    if (phase === 'sending') return;
+    // Let go before it had started.
+    if (phase === 'starting') {
+      onClose('Hold the mic while you talk, then let go to send. Or tap it once to record hands-free.');
+      return;
+    }
     const length = Math.max(ms, recorder.getStatus().durationMillis);
     setPhase('sending');
     try {
@@ -151,12 +169,14 @@ export function VoiceRecorder({ onSend, onClose }: { onSend: (uri: string, ms: n
     const uri = recorder.uri;
     if (!uri || length < 1000) {
       deleteRecording(uri);
-      onClose(uri ? 'That was too short to send. Tap the mic and talk for a moment.' : 'Couldn\'t save the recording. Try again.');
+      onClose(uri ? slide ? 'Hold the mic while you talk, then let go to send. Or tap it once to record hands-free.' : 'That was too short to send. Tap the mic and talk for a moment.' : 'Couldn\'t save the recording. Try again.');
       return;
     }
     // On success the chat closes this bar; otherwise you can try sending again.
     if (!(await onSend(uri, length))) setPhase('stopped');
   }
+
+  useImperativeHandle(ref, () => ({ send, cancel }));
 
   const atLimit = ms >= VOICE_LIMIT * 1000 - 1000;
   const note =
@@ -172,31 +192,75 @@ export function VoiceRecorder({ onSend, onClose }: { onSend: (uri: string, ms: n
             ? null
             : 'Recording…';
 
+  const bar = (
+    <View
+      accessible={phase !== 'stopped'}
+      accessibilityLabel={`${phase === 'recording' ? 'Recording' : (note ?? '')}, ${durationLabel(ms)}`}
+      style={{ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: 1.5, borderColor: c.line, backgroundColor: c.page, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10, overflow: 'hidden' }}>
+      {phase === 'recording' ? <RedDot /> : <Glyph name="mic" color={c.muted} size={18} />}
+      <T variant="strong" style={{ fontVariant: ['tabular-nums'] }}>
+        {durationLabel(ms)}
+      </T>
+      {note && !(slide && phase !== 'sending') ? (
+        <T variant="small" muted numberOfLines={1} style={{ flex: 1 }}>
+          {note}
+        </T>
+      ) : (
+        <View style={{ flex: 1, height: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, overflow: 'hidden' }}>
+          {(slide ? levels.slice(-10) : levels).map((l, i) => (
+            <View key={i} style={{ width: 3, height: 3 + l * 21, borderRadius: 2, backgroundColor: c.accent }} />
+          ))}
+        </View>
+      )}
+      {slide && phase === 'stopped' ? (
+        // It couldn't be sent: the microphone tries again, and this throws it away.
+        <Pressable onPress={cancel} accessibilityRole="button" accessibilityLabel="Delete the voice note" hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Glyph name="trash" color={c.muted} size={18} />
+          <T variant="small" muted>
+            Delete
+          </T>
+        </Pressable>
+      ) : slide && phase !== 'sending' ? (
+        // Follows your finger, and turns into a warning once letting go would throw it away.
+        <Animated.View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: c.page, paddingLeft: 6, transform: [{ translateX: Animated.divide(slide, 2.4) }] }}>
+          <Glyph name="prev" color={c.muted} size={16} />
+          <T variant="small" muted numberOfLines={1}>
+            Slide to cancel
+          </T>
+        </Animated.View>
+      ) : null}
+      {slide ? (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+            paddingHorizontal: 14,
+            backgroundColor: c.danger,
+            opacity: slide.interpolate({ inputRange: [-111, -110], outputRange: [1, 0], extrapolate: 'clamp' }),
+          }}>
+          <Glyph name="trash" color={c.onDanger} size={18} />
+          <T variant="small" color={c.onDanger} style={{ fontWeight: '700' }}>
+            Let go to delete it
+          </T>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+  if (slide) return bar;
+
   return (
     <Row gap={space.sm} style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: tabBarInset + space.sm, borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.surface }}>
       <IconButton label="Delete voice note" onPress={cancel}>
         <Glyph name="trash" color={c.danger} />
       </IconButton>
-      <View
-        accessible
-        accessibilityLabel={`${phase === 'recording' ? 'Recording' : (note ?? '')}, ${durationLabel(ms)}`}
-        style={{ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: 1.5, borderColor: c.line, backgroundColor: c.page, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10 }}>
-        {phase === 'recording' ? <RedDot /> : <Glyph name="mic" color={c.muted} size={18} />}
-        <T variant="strong" style={{ fontVariant: ['tabular-nums'] }}>
-          {durationLabel(ms)}
-        </T>
-        {note ? (
-          <T variant="small" muted numberOfLines={1} style={{ flex: 1 }}>
-            {note}
-          </T>
-        ) : (
-          <View style={{ flex: 1, height: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, overflow: 'hidden' }}>
-            {levels.map((l, i) => (
-              <View key={i} style={{ width: 3, height: 3 + l * 21, borderRadius: 2, backgroundColor: c.accent }} />
-            ))}
-          </View>
-        )}
-      </View>
+      {bar}
       <IconButton label="Send voice note" accent onPress={send}>
         {phase === 'sending' ? <ActivityIndicator color={c.onAccent} /> : <Glyph name="send" color={c.onAccent} />}
       </IconButton>

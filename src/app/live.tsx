@@ -10,6 +10,7 @@ import { Avatar, Button, Card, Glyph, Row, T } from '@/components/ui';
 import { sharedHeat } from '@/lib/games';
 import { isHost, isLiveGame, LIVE_GAMES, newerChoice, noChoice, type GameChoice, type LiveGame } from '@/lib/live';
 import { useLiveRoom } from '@/lib/live-room';
+import { showMoment } from '@/lib/moments';
 import { useCouple } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';
@@ -92,7 +93,13 @@ export default function Live() {
     loadHistory();
   }, [loadHistory]);
 
-  const onHearts = useCallback(() => setBurst((b) => b + 1), []);
+  const wins = useRef(0);
+  const onHearts = useCallback(() => {
+    setBurst((b) => b + 1);
+    // The kangaroo joins in for the first one, and every third after.
+    wins.current += 1;
+    if (wins.current % 3 === 1) showMoment({ kind: 'win', text: 'That’s a win for you two! 🎉' });
+  }, []);
 
   // Agree on the game: when your partner arrives you tell them yours, and the latest choice wins.
   useEffect(

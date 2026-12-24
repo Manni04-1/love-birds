@@ -1,9 +1,11 @@
+import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
+import { DUO, hasArt, StickerFace } from '@/components/animal-art';
 import { Sheet, T } from '@/components/ui';
 import { ANIMALS } from '@/content/animals';
-import { parseSticker, STICKER_CAPTIONS } from '@/content/stickers';
+import { DUO_KEY, parseSticker, STICKER_CAPTIONS } from '@/content/stickers';
 import { radius, space, useColors } from '@/lib/theme';
 
 /** An animal sticker: the animal in a soft circle, a little extra emoji, and a caption. */
@@ -24,9 +26,15 @@ export function StickerArt({ sticker, size = 92 }: { sticker: string; size?: num
           alignItems: 'center',
           justifyContent: 'center',
         }}>
-        <T style={{ fontSize: size * 0.56, lineHeight: size * 0.7 }} allowFontScaling={false}>
-          {s.emoji}
-        </T>
+        {s.animal === DUO_KEY ? (
+          <Image source={DUO} style={{ width: size * 0.92, height: size * 0.92 }} contentFit="contain" />
+        ) : hasArt(s.animal) ? (
+          <StickerFace animal={s.animal} mood={s.mood} size={size * 0.94} />
+        ) : (
+          <T style={{ fontSize: size * 0.56, lineHeight: size * 0.7 }} allowFontScaling={false}>
+            {s.emoji}
+          </T>
+        )}
         <T style={{ position: 'absolute', right: -size * 0.1, top: -size * 0.08, fontSize: size * 0.3, lineHeight: size * 0.38 }} allowFontScaling={false}>
           {s.extra}
         </T>
@@ -40,16 +48,74 @@ export function StickerArt({ sticker, size = 92 }: { sticker: string; size?: num
   );
 }
 
-/** Pick an animal and a caption, and the sticker sends straight away. */
-export function StickerPicker({ open, onClose, onPick, animal }: { open: boolean; onClose: () => void; onPick: (sticker: string) => void; animal?: string | null }) {
+/** One of the big buttons at the top of the picker: a hug, a kiss, or thinking of you. */
+function LoveButton({ emoji, label, hint, onPress }: { emoji: string; label: string; hint: string; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 2, paddingVertical: space.md, paddingHorizontal: 4, borderRadius: radius.md, backgroundColor: c.accentSoft, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+      <T style={{ fontSize: 28, lineHeight: 36 }} allowFontScaling={false}>
+        {emoji}
+      </T>
+      <T variant="small" style={{ fontWeight: '700', textAlign: 'center' }}>
+        {label}
+      </T>
+    </Pressable>
+  );
+}
+
+/** The two of you first, when you're drawn, then the drawn animals, then everyone else. */
+const PICKS = [{ key: DUO_KEY, emoji: '💑', label: 'Kangaroo and panda together' }, ...ANIMALS.filter((a) => hasArt(a.key)), ...ANIMALS.filter((a) => !hasArt(a.key))];
+
+/** Send a hug, a kiss or a thinking of you, or pick an animal and a caption. Everything sends straight away. */
+export function StickerPicker({
+  open,
+  onClose,
+  onPick,
+  onHug,
+  onKiss,
+  onThinking,
+  animal,
+  replyingTo,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPick: (sticker: string) => void;
+  onHug: () => void;
+  onKiss: () => void;
+  onThinking: () => void;
+  animal?: string | null;
+  /** The message this sticker answers, in a few words. */
+  replyingTo?: string | null;
+}) {
   const c = useColors();
   const [chosen, setChosen] = useState<string | null>(null);
   const current = chosen ?? (ANIMALS.some((a) => a.key === animal) ? animal! : 'love-bird');
   return (
     <Sheet open={open} onClose={onClose}>
-      <T variant="heading">Send a sticker</T>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-        {ANIMALS.map((a) => {
+      {replyingTo ? (
+        <>
+          <T variant="heading">React with a sticker</T>
+          <T variant="small" muted numberOfLines={1}>
+            To “{replyingTo}”
+          </T>
+        </>
+      ) : (
+        <>
+          <T variant="heading">Send some love</T>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <LoveButton emoji="🤗" label="Hug" hint="Your animals hug on both phones" onPress={onHug} />
+            <LoveButton emoji="💋" label="Kiss" hint="Your animals kiss on both phones" onPress={onKiss} />
+            <LoveButton emoji="💭" label="Thinking of you" hint="Sends a notification that you're thinking of them" onPress={onThinking} />
+          </View>
+        </>
+      )}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6 }}>
+        {PICKS.map((a) => {
           const on = a.key === current;
           return (
             <Pressable
@@ -59,29 +125,35 @@ export function StickerPicker({ open, onClose, onPick, animal }: { open: boolean
               accessibilityState={{ selected: on }}
               accessibilityLabel={a.label}
               style={{
-                width: 46,
-                height: 46,
-                borderRadius: 23,
+                width: 50,
+                height: 50,
+                borderRadius: 25,
                 alignItems: 'center',
                 justifyContent: 'center',
                 borderWidth: 2,
                 borderColor: on ? c.accent : 'transparent',
                 backgroundColor: on ? c.accentSoft : c.surface,
               }}>
-              <T style={{ fontSize: 24, lineHeight: 30 }}>{a.emoji}</T>
+              {a.key === DUO_KEY ? (
+                <Image source={DUO} style={{ width: 40, height: 40 }} contentFit="contain" />
+              ) : hasArt(a.key) ? (
+                <StickerFace animal={a.key} mood="close" size={42} />
+              ) : (
+                <T style={{ fontSize: 24, lineHeight: 30 }}>{a.emoji}</T>
+              )}
             </Pressable>
           );
         })}
       </ScrollView>
-      <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.md }}>
+      <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.lg, paddingTop: space.xs }}>
         {STICKER_CAPTIONS.map((cap) => (
           <Pressable
             key={cap.key}
             onPress={() => onPick(`${current}:${cap.key}`)}
             accessibilityRole="button"
             accessibilityLabel={`Send ${cap.text}`}
-            style={({ pressed }) => ({ width: '24%', alignItems: 'center', opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
-            <StickerArt sticker={`${current}:${cap.key}`} size={56} />
+            style={({ pressed }) => ({ width: '32%', alignItems: 'center', opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+            <StickerArt sticker={`${current}:${cap.key}`} size={74} />
           </Pressable>
         ))}
       </ScrollView>

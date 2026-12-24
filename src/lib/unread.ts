@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
+import { showMoment } from './moments';
+import { isChatOpen } from './notifications';
 import { supabase } from './supabase';
 
 let shared = 0;
+let counted = false;
 const listeners = new Set<() => void>();
 
 /** The count the tab bar already keeps, for anywhere else that shows it, without a second live connection. */
@@ -34,6 +37,9 @@ export function useUnreadCount(coupleId: string | undefined, userId: string | un
     // Offline, the last count stands.
     if (error) return;
     setCount(n ?? 0);
+    // A love note that arrives while you're elsewhere in the app gets a cheer. Ones from before you opened it don't.
+    if (counted && (n ?? 0) > shared && !isChatOpen() && AppState.currentState === 'active') showMoment({ kind: 'note', text: 'A love note just arrived 💌', to: '/chat' });
+    counted = true;
     shared = n ?? 0;
     listeners.forEach((cb) => cb());
   }, [coupleId, userId]);
