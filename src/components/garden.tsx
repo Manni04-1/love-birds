@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Animated, useColorScheme, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { usePulse, useReducedMotion } from '@/components/hero';
+import { onComputer } from '@/lib/device';
 import { radius, useThemeName, type ThemeName } from '@/lib/theme';
 
 type FlowerKind = 'rose' | 'daisy' | 'sunflower' | 'hibiscus' | 'gear' | 'star';
@@ -105,6 +106,8 @@ const W = 300;
 const H = 200;
 const BASE_X = 150;
 const BASE_Y = 178;
+/** Cards wider than this for their height show more ground at the sides, because filling the width would cut off the top of the plant. */
+const WIDEST = 1.85;
 
 /** How the plant looks at each of the nine stages. */
 const SHAPE = [
@@ -310,21 +313,29 @@ export function Garden({ stage, height = 200 }: { stage: number; height?: number
   const s = Math.max(0, Math.min(8, Math.round(stage)));
   const rotate = sway.interpolate({ inputRange: [0, 1], outputRange: ['-1.6deg', '1.6deg'] });
   const nightSky = theme === 'starry' || dark;
+  const [cardWidth, setCardWidth] = useState(0);
+  const wide = cardWidth / height > WIDEST;
+  const viewWidth = wide ? (H * cardWidth) / height : W;
+  const left = (W - viewWidth) / 2;
+  const viewBox = `${left} 0 ${viewWidth} ${H}`;
+  const spread = viewWidth / W;
+  // A computer's card is usually wide, so wait for its size there rather than jump from one view to the other.
+  const ready = cardWidth > 0 || !onComputer;
 
   return (
-    <View style={{ height, borderRadius: radius.lg, overflow: 'hidden' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMax slice" style={{ position: 'absolute' }}>
+    <View style={{ height, borderRadius: radius.lg, overflow: 'hidden' }} onLayout={(e) => setCardWidth(e.nativeEvent.layout.width)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width="100%" height="100%" viewBox={viewBox} preserveAspectRatio="xMidYMax slice" style={{ position: 'absolute' }}>
         <Defs>
           <LinearGradient id="gardenSky" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={skyTop} />
             <Stop offset="1" stopColor={skyBottom} />
           </LinearGradient>
         </Defs>
-        <Rect x={0} y={0} width={W} height={H} fill="url(#gardenSky)" />
-        {nightSky && BG_STARS.map(([x, y, r], i) => <Circle key={i} cx={x} cy={y} r={r} fill="#FFFFFF" opacity={0.7} />)}
-        {!nightSky && <Circle cx={254} cy={38} r={16} fill={theme === 'steampunk' ? '#E3BC4E' : '#FFD66B'} opacity={0.85} />}
-        <Ellipse cx={150} cy={198} rx={170} ry={26} fill={look.ground} />
-        <Ellipse cx={150} cy={184} rx={128} ry={10} fill={look.groundTop} />
+        <Rect x={left} y={0} width={viewWidth} height={H} fill="url(#gardenSky)" />
+        {nightSky && BG_STARS.map(([x, y, r], i) => <Circle key={i} cx={left + x * spread} cy={y} r={r} fill="#FFFFFF" opacity={0.7} />)}
+        {!nightSky && <Circle cx={left + 254 * spread} cy={38} r={16} fill={theme === 'steampunk' ? '#E3BC4E' : '#FFD66B'} opacity={0.85} />}
+        <Ellipse cx={150} cy={198} rx={170 * spread} ry={26} fill={look.ground} />
+        <Ellipse cx={150} cy={184} rx={128 * spread} ry={10} fill={look.groundTop} />
         {s === 0 && (
           <G>
             <Ellipse cx={BASE_X} cy={BASE_Y + 2} rx={8} ry={5.5} fill="#8A5A2B" />
@@ -332,9 +343,9 @@ export function Garden({ stage, height = 200 }: { stage: number; height?: number
           </G>
         )}
       </Svg>
-      {s > 0 && (
+      {ready && s > 0 && (
         <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, transformOrigin: '50% 90%', transform: [{ rotate }] }}>
-          <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMax slice">
+          <Svg width="100%" height="100%" viewBox={viewBox} preserveAspectRatio="xMidYMax slice">
             {s >= 7 && <Plant look={look} stage={s === 8 ? 6 : 4} x={62} scale={0.55} />}
             {s >= 7 && <Plant look={look} stage={s === 8 ? 6 : 5} x={238} scale={0.5} />}
             <Plant look={look} stage={s} x={BASE_X} />
