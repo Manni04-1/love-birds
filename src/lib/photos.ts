@@ -21,7 +21,7 @@ const QUALITY = 0.75;
 const web = Platform.OS === 'web';
 
 /** A smaller JPEG copy of a picked photo, or the photo as it is if it can't be made smaller. */
-async function shrink(asset: ImagePicker.ImagePickerAsset): Promise<PickedPhoto & { width: number; height: number }> {
+async function shrink(asset: Pick<ImagePicker.ImagePickerAsset, 'uri' | 'mimeType' | 'width' | 'height'>): Promise<PickedPhoto & { width: number; height: number }> {
   const mimeType = asset.mimeType ?? 'image/jpeg';
   const asIs = { uri: asset.uri, mimeType, width: asset.width, height: asset.height };
   // A GIF would lose its animation.
@@ -58,6 +58,20 @@ export async function pickPhotos(limit = MAX_PHOTOS): Promise<DraftPhoto[]> {
   if (result.canceled) return [];
   const picked = await Promise.all(result.assets.slice(0, limit).map(shrink));
   return picked.map((p) => ({ ...p, id: `draft-${Date.now()}-${draftCount++}` }));
+}
+
+/** Photos dropped or pasted on a computer, made smaller like picked ones. Files that aren't readable photos are left out. */
+export async function photosFromFiles(files: Blob[]): Promise<DraftPhoto[]> {
+  const read = await Promise.all(
+    files.map(async (file) => {
+      const bitmap = await createImageBitmap(file).catch(() => null);
+      if (!bitmap) return null;
+      const { width, height } = bitmap;
+      bitmap.close();
+      return shrink({ uri: URL.createObjectURL(file), mimeType: file.type, width, height });
+    }),
+  );
+  return read.filter((p) => p !== null).map((p) => ({ ...p, id: `draft-${Date.now()}-${draftCount++}` }));
 }
 
 /** Rotates a photo a quarter turn clockwise, or crops it to a rectangle in its own pixels. */

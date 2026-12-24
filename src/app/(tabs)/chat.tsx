@@ -12,7 +12,9 @@ import { ThemeBackdrop } from '@/components/backdrop';
 import { useReducedMotion } from '@/components/hero';
 import { ChatIou } from '@/components/iou';
 import { buzz, ChatLoadFailed, ChatSkeleton, HoldToConfirm, LiquidHeart, MessageMenu, type Anchor } from '@/components/chat-feel';
+import { ChatSide, SIDE_WIDTH } from '@/components/chat-side';
 import { Composer, type ComposerHandle } from '@/components/composer';
+import { HoverTools, type HoverTool } from '@/components/hover-tools';
 import { KeyboardPad } from '@/components/keyboard-pad';
 import { firstLink, LinkedText, LinkPreview } from '@/components/links';
 import { BigEmoji, HugBadge, HugScene, isTone, Scratch, toneText, ToneIn, TONES, type HugPlay, type Tone } from '@/components/chat-fun';
@@ -32,13 +34,16 @@ import { TypingCritter } from '@/components/typing-critter';
 import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
 import { levelInfo } from '@/content/games';
 import { hugFrom, parseSticker } from '@/content/stickers';
-import { addDays, clockLabel, dayLabel, toISODate, today } from '@/lib/dates';
+import { addDays, clockLabel, dayLabel, daysBetween, parseISODate, toISODate, today } from '@/lib/dates';
+import { useDesk } from '@/lib/desk';
 import { onComputer, rightClick } from '@/lib/device';
+import { useDropPhotos } from '@/lib/drop-photos';
 import { burstFor, onlyEmoji } from '@/lib/emoji';
+import { go } from '@/lib/go';
 import { whileAway } from '@/lib/lock';
 import { setVibe, songKey, songLink, useSongs, withoutLink, type Song, type SongInfo } from '@/lib/music';
 import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
-import { MAX_PHOTOS, pickPhotos, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
+import { MAX_PHOTOS, pickPhotos, photosFromFiles, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
 import { pinnedAt, pinsOf, withPin } from '@/lib/pins';
 import { REACTIONS, useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
@@ -398,6 +403,11 @@ export default function Chat() {
   const c = useColors();
   // A photo in the chat is about two thirds of the screen wide, like other messaging apps.
   const photoWidth = Math.min(Math.round(useWindowDimensions().width * 0.68), 320);
+  const { wide, room: deskRoom } = useDesk();
+  // A wide computer window has room for a panel beside the chat.
+  const beside = wide && deskRoom >= 980;
+  // Messages and the box you type in keep to the middle rather than the far edges.
+  const gutter = wide ? Math.max(space.lg, Math.round((deskRoom - (beside ? SIDE_WIDTH : 0) - 900) / 2)) : space.lg;
   const dark = useColorScheme() === 'dark';
   const ctx = useCouple();
   const room = useRoom();
@@ -839,6 +849,20 @@ export default function Chat() {
     // revealById reads the latest messages itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantMsg, hasMessages]);
+
+  /** Photos dropped on the window or pasted, on a computer. They wait in the tray like picked ones. */
+  async function addDropped(files: Blob[]) {
+    if (editing || recording || sending) return;
+    setError('');
+    const room = MAX_PHOTOS - drafts.length;
+    if (room <= 0) return setError(`You can send up to ${MAX_PHOTOS} photos at once.`);
+    const added = await photosFromFiles(files.slice(0, room));
+    if (!added.length) return setError('That photo couldn\'t be opened. Try a JPG or PNG.');
+    setDrafts((prev) => [...prev, ...added].slice(0, MAX_PHOTOS));
+    composer.current?.focus();
+  }
+
+  const dropping = useDropPhotos(addDropped);
 
   if (!ctx) return null;
   const { partner, couple, profile } = ctx;
@@ -1390,13 +1414,14 @@ export default function Chat() {
 
   const lastMineId = messages.find((m) => m.sender_id === userId && !waiting(m))?.id;
   const status = room.partnerTyping ? 'typing…' : room.partnerOnline ? 'Here now' : 'Just the two of you';
+  const togetherSince = couple.together_since;
   const menuMine = menu?.sender_id === userId;
   const menuOut = menu ? outgoing.get(menu.id) : undefined;
   const menuEditable = !!menu && menuMine && changeable(menu);
   const myReaction = menu ? (reactions.get(menu.id)?.find((r) => r.user_id === userId)?.emoji ?? null) : null;
 
   return (
-    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page }}>
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page, ...(beside && { paddingRight: SIDE_WIDTH }) }}>
       <ThemeBackdrop />
       <Row style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: c.line }}>
         {/* Their animal sends a hug; their name opens their card. */}
@@ -1463,7 +1488,7 @@ export default function Chat() {
         </Pressable>
       )}
       <ChatIou />
-      {(myPins.length > 0 || theirPins.length > 0) && (
+      {!beside && (myPins.length > 0 || theirPins.length > 0) && (
         <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line, backgroundColor: c.surface }}>
           {myPins.length > 0 && <PinStrip title="Your pins" pins={myPins} at={pinAt.mine} me={userId} tint={c.accent} onPress={() => openPin('mine', myPins)} />}
           {myPins.length > 0 && theirPins.length > 0 && <View style={{ width: 1, backgroundColor: c.line }} />}
@@ -1513,7 +1538,7 @@ export default function Chat() {
               listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
               setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: !reduced, viewPosition: 0.5 }), 120);
             }}
-            contentContainerStyle={{ padding: space.lg, gap: 6 }}
+            contentContainerStyle={{ paddingVertical: space.lg, paddingHorizontal: gutter, gap: 6 }}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={100}
             onScroll={(e) => {
@@ -1546,7 +1571,10 @@ export default function Chat() {
               ) : !loaded ? undefined : (
                 // Hidden while the chat opens, so it doesn't sit under the loading shapes.
                 <T variant="fine" style={{ textAlign: 'center', marginBottom: space.md }}>
-                  Double tap a message to send a heart. Hold it for more. Swipe right to reply. Tap {partner.name}’s animal at the top to send a hug.
+                  {onComputer
+                    ? 'Point at a message to reply, send a heart or see more. Drop or paste photos to send them. Click '
+                    : 'Double tap a message to send a heart. Hold it for more. Swipe right to reply. Tap '}
+                  {partner.name}’s animal at the top to send a hug.
                 </T>
               )
             }
@@ -1786,6 +1814,15 @@ export default function Chat() {
                   )}
                 </Pressable>
               );
+              // On a computer, what you'd hold or double tap for shows beside the message as you point at it.
+              const tools: HoverTool[] =
+                unsent || out
+                  ? []
+                  : [
+                      { icon: 'reply', label: 'Reply', onPress: () => startReply(m) },
+                      { icon: m.hearted ? 'heart' : 'heartOutline', label: m.hearted ? 'Take the heart off' : 'Send a heart', onPress: () => toggleHeart(m) },
+                      { icon: 'more', label: 'More', onPress: () => hold(m) },
+                    ];
               // A plain object made for this row just above, filled in now that the bubble exists; nothing reads it until a hold.
               // eslint-disable-next-line react-hooks/immutability
               lit.node = (
@@ -1806,21 +1843,23 @@ export default function Chat() {
                       />
                     )}
                     <SwipeToReply onReply={() => !unsent && !out && startReply(m)}>
-                      <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending || out ? 0.7 : 1 }}>
-                        <View
-                          collapsable={false}
-                          ref={(v) => {
-                            if (v) bubbleRefs.current.set(row.key, v);
-                            else bubbleRefs.current.delete(row.key);
-                          }}>
-                          {tone ? (
-                            <ToneIn tone={tone} fresh={fresh}>
-                              {bubble}
-                            </ToneIn>
-                          ) : (
-                            bubble
-                          )}
-                        </View>
+                      <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: wide ? 620 : '80%', alignItems: mine ? 'flex-end' : 'flex-start', opacity: pending || out ? 0.7 : 1 }}>
+                        <HoverTools side={mine ? 'left' : 'right'} tools={tools}>
+                          <View
+                            collapsable={false}
+                            ref={(v) => {
+                              if (v) bubbleRefs.current.set(row.key, v);
+                              else bubbleRefs.current.delete(row.key);
+                            }}>
+                            {tone ? (
+                              <ToneIn tone={tone} fresh={fresh}>
+                                {bubble}
+                              </ToneIn>
+                            ) : (
+                              bubble
+                            )}
+                          </View>
+                        </HoverTools>
                         {(hearted.length > 0 || list.length > 0) && (
                           <Row gap={4} style={{ marginTop: -8, marginHorizontal: 8 }}>
                             {hearted.map((x) => (
@@ -1943,7 +1982,7 @@ export default function Chat() {
           </T>
         ) : null}
         {(replyTo || editing || photoQuote) && (
-          <Row style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: c.surface2, borderTopWidth: 1, borderTopColor: c.line }}>
+          <Row style={{ paddingHorizontal: gutter, paddingVertical: space.sm, backgroundColor: c.surface2, borderTopWidth: 1, borderTopColor: c.line }}>
             <Glyph name={editing ? 'edit' : 'reply'} color={c.accent} size={18} />
             <View style={{ flex: 1 }}>
               <T variant="fine" accent style={{ fontWeight: '700' }}>
@@ -1986,7 +2025,7 @@ export default function Chat() {
           <>
             {drafts.length > 0 && !editing && (
               <View style={{ borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.surface2, paddingVertical: space.sm, gap: 6 }}>
-                <Row gap={space.sm} style={{ paddingHorizontal: space.lg }}>
+                <Row gap={space.sm} style={{ paddingHorizontal: gutter }}>
                   <T variant="fine" style={{ flex: 1 }}>
                     {photoProgress
                       ? `Sending ${Math.min(photoProgress.done + 1, photoProgress.total)} of ${photoProgress.total}…`
@@ -2039,7 +2078,7 @@ export default function Chat() {
                   )}
                 </Row>
                 {spicy && !sending ? <SpicyOptions pick={spicy} partnerName={partner.name} onChange={setSpicy} onPlace={() => setPlacing(true)} /> : null}
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm }} keyboardShouldPersistTaps="handled">
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: 6, gap: space.sm }} keyboardShouldPersistTaps="handled">
                   {drafts.map((d, i) => (
                     <View key={d.id}>
                       <Pressable
@@ -2071,6 +2110,7 @@ export default function Chat() {
             )}
             <Composer
               ref={composer}
+              gutter={gutter}
               draftKey={userId ? `chat-draft:${userId}` : undefined}
               editing={!!editing}
               hasPhotos={drafts.length > 0}
@@ -2086,6 +2126,34 @@ export default function Chat() {
           </>
         )}
       </KeyboardPad>
+
+      {beside && (
+        <ChatSide
+          name={partner.name}
+          status={status}
+          online={room.partnerOnline}
+          days={togetherSince ? Math.max(0, daysBetween(parseISODate(togetherSince), today())) : null}
+          myPins={myPins}
+          theirPins={theirPins}
+          photos={photos}
+          say={say}
+          onHug={sendHug}
+          onProfile={() => setCardOpen(true)}
+          onSong={() => router.push('/soundtrack')}
+          onPin={reveal}
+          onPhoto={(start) => setViewer({ photos, start })}
+          onAllPhotos={() => go({ pathname: '/memories', params: { show: 'album' } })}
+        />
+      )}
+      {dropping && (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, padding: space.lg, backgroundColor: alpha(c.page, 0.86) }}>
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, borderRadius: radius.xl, borderWidth: 3, borderStyle: 'dashed', borderColor: c.accent }}>
+            <Glyph name="photo" color={c.accent} size={44} />
+            <T variant="heading">Drop to send to {partner.name}</T>
+            <T muted>You can crop them or add a caption first.</T>
+          </View>
+        </View>
+      )}
 
       <MessageMenu anchor={menu ? (menuAt?.anchor ?? null) : null} preview={menuAt?.preview ?? null} onClose={() => setMenu(null)}>
         {menu && menuOut ? (

@@ -21,6 +21,7 @@ export type ComposerHandle = {
 export function Composer({
   ref,
   draftKey,
+  gutter = space.lg,
   editing,
   hasPhotos,
   onSend,
@@ -34,6 +35,8 @@ export function Composer({
 }: {
   ref: Ref<ComposerHandle>;
   draftKey?: string;
+  /** The space either side, so on a computer the box lines up with the messages. */
+  gutter?: number;
   editing: boolean;
   /** Photos are waiting to be sent, so the send button shows even with nothing typed. */
   hasPhotos: boolean;
@@ -99,7 +102,7 @@ export function Composer({
     <Row
       gap={space.sm}
       style={{
-        paddingHorizontal: space.lg,
+        paddingHorizontal: gutter,
         paddingTop: space.sm,
         paddingBottom: tabBarInset + space.sm,
         borderTopWidth: 1,
@@ -144,6 +147,7 @@ export function Composer({
         placeholderTextColor={c.muted}
         accessibilityLabel="Message"
         multiline
+        rows={onComputer ? 1 : undefined}
         maxLength={4000}
         style={{
           flex: 1,

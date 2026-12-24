@@ -18,6 +18,7 @@ import { Button, Card, DateField, Glyph, HoldContext, Row, T } from '@/component
 import { gestureFor } from '@/content/gestures';
 import { saveMood, useCheckins, useDailyPhotos, useGestureDone, useMoods, useNudges } from '@/lib/daily';
 import { addDays, dayNumber, daysBetween, greeting, longDate, parseISODate, shortDate, toISODate, today } from '@/lib/dates';
+import { pageWidth, useDesk } from '@/lib/desk';
 import { ago, latestActivity, loadLastMessageFrom, loadLookBack, loadWaiting, useHomeLayout, useSeen, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
 import { songLine, useNowPlaying } from '@/lib/music';
 import { loadUpcoming, type Occurrence } from '@/lib/plans';
@@ -94,8 +95,12 @@ function SectionTitle({ children, right }: { children: ReactNode; right?: ReactN
   );
 }
 
+/** On a wide computer window these go on the left, under the picture. The rest goes on the right. */
+const MAIN = new Set<HomeSection>(['waiting', 'today', 'lookback']);
+
 export default function Home() {
   const c = useColors();
+  const { wide } = useDesk();
   const theme = useThemeName();
   const dark = useColorScheme() === 'dark';
   const ink = heroInk(theme, dark);
@@ -375,13 +380,123 @@ export default function Home() {
     ),
   };
 
+  const shown = layout.order.filter((k) => !layout.hidden.includes(k) && sections[k]);
+  const section = (k: HomeSection) => <View key={k}>{sections[k]}</View>;
+  const top = (
+    <>
+      <Hero height={(together ? 366 : 326) + (bigFaces ? 52 : 0)}>
+        <View style={{ flex: 1, padding: space.lg, justifyContent: 'space-between' }}>
+          <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <T variant="eyebrow" color={ink.soft} style={shadow}>
+                {greeting()}
+              </T>
+              <T variant="title" color={ink.ink} numberOfLines={1} style={shadow}>
+                {profile.name} & {partner.name}
+              </T>
+              <Pressable
+                onPress={() => setCardOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`${partner.name}: ${theirMood ? `feels ${theirMood.word ?? theirMood.emoji}. ` : ''}${nowLine}. Open ${partner.name}'s profile`}
+                style={({ pressed }) => ({
+                  alignSelf: 'flex-start',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  maxWidth: '100%',
+                  paddingVertical: 4,
+                  paddingLeft: 6,
+                  paddingRight: 10,
+                  borderRadius: radius.pill,
+                  backgroundColor: pillBg,
+                  opacity: pressed ? 0.75 : 1,
+                })}>
+                {room.partnerOnline ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34C759', marginLeft: 2 }} /> : null}
+                <T style={{ fontSize: 15, lineHeight: 19 }}>{theirMood?.emoji ?? '💭'}</T>
+                <T variant="fine" color={ink.ink} numberOfLines={1} style={{ flexShrink: 1, fontWeight: '700' }}>
+                  {partner.name} · {nowLine}
+                </T>
+              </Pressable>
+            </View>
+            <Pressable
+              onPress={() => router.push('/settings')}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              hitSlop={6}
+              style={({ pressed }) => ({
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pillBg,
+                opacity: pressed ? 0.7 : 1,
+              })}>
+              <Glyph name="settings" color={ink.ink} />
+            </Pressable>
+          </Row>
+          <View style={{ alignItems: 'center' }}>
+            <Row gap={0}>
+              <AnimalPortrait name={profile.name} animal={profile.animal} size={face} />
+              <Heartbeat color={heart} size={bigFaces ? 44 : 34} />
+              <Pressable onPress={() => setCardOpen(true)} accessibilityRole="button" accessibilityLabel={`Open ${partner.name}'s profile`} hitSlop={6}>
+                <AnimalPortrait name={partner.name} animal={partner.animal} partner size={face} />
+              </Pressable>
+            </Row>
+            {together ? (
+              <>
+                <T variant="display" color={ink.ink} style={[{ fontSize: 56, lineHeight: 62, marginTop: 4, fontVariant: ['tabular-nums'] }, shadow]}>
+                  {days.toLocaleString('en-GB')}
+                </T>
+                <T variant="strong" color={ink.ink} style={[{ marginTop: -4 }, shadow]}>
+                  days together
+                </T>
+                <T variant="small" color={ink.soft} style={[{ marginTop: 2 }, shadow]}>
+                  {bothDone ? '🎉 You both did everything today' : milestone(together, days)}
+                </T>
+              </>
+            ) : (
+              <T variant="strong" color={ink.ink} style={[{ marginTop: space.sm }, shadow]}>
+                Your love story starts here
+              </T>
+            )}
+            <HeartBurst burst={celebrate} color={heart} />
+          </View>
+          <Critters
+            mine={profile.animal}
+            theirs={partner.animal}
+            close={meToday && themToday}
+            ping={ping + celebrate}
+            heart={heart}
+            guilt={{ mine: guiltLevel(ious.me?.owed.length ?? 0), theirs: guiltLevel(ious.partner?.owed.length ?? 0) }}
+          />
+        </View>
+      </Hero>
+
+      <HomeSafeAlert hs={hs} partnerName={partner.name} />
+
+      {!together && (
+        <Card style={{ gap: space.md }}>
+          <T variant="strong">When did you two get together?</T>
+          <DateField label="Together since" value={since} onChange={setSince} maximumDate={today()} />
+          {saveError ? (
+            <T variant="small" color={c.danger}>
+              {saveError}
+            </T>
+          ) : null}
+          <Button title="Save" onPress={saveSince} disabled={!since} />
+        </Card>
+      )}
+    </>
+  );
+
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page }}>
       <ThemeBackdrop />
       <NudgeToast name={partner.name} ping={ping} />
       <HoldContext.Provider value={() => setArrangeOpen(true)}>
         <ScrollView
-          contentContainerStyle={{ padding: space.lg, paddingBottom: tabBarInset + space.xl, gap: space.md }}
+          contentContainerStyle={{ padding: wide ? space.xl : space.lg, paddingBottom: tabBarInset + space.xl, gap: space.md, ...(wide && pageWidth) }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -393,115 +508,21 @@ export default function Home() {
               }}
             />
           }>
-          <Hero height={(together ? 366 : 326) + (bigFaces ? 52 : 0)}>
-            <View style={{ flex: 1, padding: space.lg, justifyContent: 'space-between' }}>
-              <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <T variant="eyebrow" color={ink.soft} style={shadow}>
-                    {greeting()}
-                  </T>
-                  <T variant="title" color={ink.ink} numberOfLines={1} style={shadow}>
-                    {profile.name} & {partner.name}
-                  </T>
-                  <Pressable
-                    onPress={() => setCardOpen(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${partner.name}: ${theirMood ? `feels ${theirMood.word ?? theirMood.emoji}. ` : ''}${nowLine}. Open ${partner.name}'s profile`}
-                    style={({ pressed }) => ({
-                      alignSelf: 'flex-start',
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 6,
-                      maxWidth: '100%',
-                      paddingVertical: 4,
-                      paddingLeft: 6,
-                      paddingRight: 10,
-                      borderRadius: radius.pill,
-                      backgroundColor: pillBg,
-                      opacity: pressed ? 0.75 : 1,
-                    })}>
-                    {room.partnerOnline ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34C759', marginLeft: 2 }} /> : null}
-                    <T style={{ fontSize: 15, lineHeight: 19 }}>{theirMood?.emoji ?? '💭'}</T>
-                    <T variant="fine" color={ink.ink} numberOfLines={1} style={{ flexShrink: 1, fontWeight: '700' }}>
-                      {partner.name} · {nowLine}
-                    </T>
-                  </Pressable>
-                </View>
-                <Pressable
-                  onPress={() => router.push('/settings')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Settings"
-                  hitSlop={6}
-                  style={({ pressed }) => ({
-                    width: 42,
-                    height: 42,
-                    borderRadius: 21,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: pillBg,
-                    opacity: pressed ? 0.7 : 1,
-                  })}>
-                  <Glyph name="settings" color={ink.ink} />
-                </Pressable>
-              </Row>
-              <View style={{ alignItems: 'center' }}>
-                <Row gap={0}>
-                  <AnimalPortrait name={profile.name} animal={profile.animal} size={face} />
-                  <Heartbeat color={heart} size={bigFaces ? 44 : 34} />
-                  <Pressable onPress={() => setCardOpen(true)} accessibilityRole="button" accessibilityLabel={`Open ${partner.name}'s profile`} hitSlop={6}>
-                    <AnimalPortrait name={partner.name} animal={partner.animal} partner size={face} />
-                  </Pressable>
-                </Row>
-                {together ? (
-                  <>
-                    <T variant="display" color={ink.ink} style={[{ fontSize: 56, lineHeight: 62, marginTop: 4, fontVariant: ['tabular-nums'] }, shadow]}>
-                      {days.toLocaleString('en-GB')}
-                    </T>
-                    <T variant="strong" color={ink.ink} style={[{ marginTop: -4 }, shadow]}>
-                      days together
-                    </T>
-                    <T variant="small" color={ink.soft} style={[{ marginTop: 2 }, shadow]}>
-                      {bothDone ? '🎉 You both did everything today' : milestone(together, days)}
-                    </T>
-                  </>
-                ) : (
-                  <T variant="strong" color={ink.ink} style={[{ marginTop: space.sm }, shadow]}>
-                    Your love story starts here
-                  </T>
-                )}
-                <HeartBurst burst={celebrate} color={heart} />
+          {wide ? (
+            // On a computer: today on the left, the two of you and what's ahead on the right.
+            <View style={{ flexDirection: 'row', gap: space.xl, alignItems: 'flex-start' }}>
+              <View style={{ flex: 1.35, gap: space.md }}>
+                {top}
+                {shown.filter((k) => MAIN.has(k)).map(section)}
               </View>
-              <Critters
-                mine={profile.animal}
-                theirs={partner.animal}
-                close={meToday && themToday}
-                ping={ping + celebrate}
-                heart={heart}
-                guilt={{ mine: guiltLevel(ious.me?.owed.length ?? 0), theirs: guiltLevel(ious.partner?.owed.length ?? 0) }}
-              />
+              <View style={{ flex: 1, gap: space.md }}>{shown.filter((k) => !MAIN.has(k)).map(section)}</View>
             </View>
-          </Hero>
-
-          <HomeSafeAlert hs={hs} partnerName={partner.name} />
-
-          {!together && (
-            <Card style={{ gap: space.md }}>
-              <T variant="strong">When did you two get together?</T>
-              <DateField label="Together since" value={since} onChange={setSince} maximumDate={today()} />
-              {saveError ? (
-                <T variant="small" color={c.danger}>
-                  {saveError}
-                </T>
-              ) : null}
-              <Button title="Save" onPress={saveSince} disabled={!since} />
-            </Card>
+          ) : (
+            <>
+              {top}
+              {shown.map(section)}
+            </>
           )}
-
-          {layout.order
-            .filter((k) => !layout.hidden.includes(k) && sections[k])
-            .map((k) => (
-              <View key={k}>{sections[k]}</View>
-            ))}
 
           <Pressable
             onPress={() => setArrangeOpen(true)}

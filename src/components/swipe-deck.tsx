@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Animated, PanResponder, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Glyph, Row, T } from '@/components/ui';
+import { useArrowKeys } from '@/lib/arrow-keys';
 import { radius, space, useColors } from '@/lib/theme';
 
 const THRESHOLD = 110;
@@ -56,6 +57,9 @@ export function SwipeDeck<Item extends { id: string }>({
     },
     [pan],
   );
+
+  // On a computer, the arrow keys do what swiping does.
+  useArrowKeys((dir) => fling(dir === 'right'));
 
   // The gesture handlers read `latest` only while a finger is moving, never during render.
   // eslint-disable-next-line react-hooks/refs

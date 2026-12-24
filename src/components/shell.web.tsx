@@ -1,14 +1,15 @@
 import { SymbolView, type AndroidSymbol } from 'expo-symbols';
-import { usePathname } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { router, usePathname } from 'expo-router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, useColorScheme, useWindowDimensions, View } from 'react-native';
 
 import { PinSetup, useAppLock } from '@/components/app-lock';
-import { ThemeBackdrop } from '@/components/backdrop';
 import { LoveBirdsMark } from '@/components/mark';
 import { T } from '@/components/ui';
 import { Alert } from '@/lib/alert';
+import { FULL_MENU, menuWidth, NARROW } from '@/lib/desk';
 import { go } from '@/lib/go';
+import { popUp } from '@/lib/pop-ups';
 import { useCouple } from '@/lib/session';
 import { radius, space, useColors } from '@/lib/theme';
 import { useUnreadCount } from '@/lib/unread';
@@ -24,12 +25,20 @@ const ITEMS: Item[] = [
 ];
 const SETTINGS: Item = { href: '/settings', label: 'Settings', icon: 'tune' };
 
-/** Narrower than this, the menu moves to the bottom like on a phone. */
-const WIDE = 820;
-/** Screens keep to a comfortable reading width in the middle of the window. */
-const COLUMN = 820;
-
 const ASKED_PIN = 'pc.asked-pin';
+
+/** What a mouse and keyboard expect everywhere: things light up as you point at them, the focused one is ringed, and scroll bars match the theme. */
+const mouseStyles = (accent: string, line: string, muted: string, dark: boolean) => `
+/* Boxes for longer text start at one line and grow as you type. */
+textarea { field-sizing: content; }
+* { scrollbar-width: thin; scrollbar-color: ${line} transparent; }
+*:hover { scrollbar-color: ${muted} transparent; }
+@media (hover: hover) {
+  [role="button"]:not([aria-disabled="true"]), [role="tab"], [role="radio"], [role="imagebutton"] { transition: filter 120ms; }
+  [role="button"]:not([aria-disabled="true"]):hover, [role="tab"]:hover, [role="radio"]:hover, [role="imagebutton"]:hover { filter: brightness(${dark ? 1.14 : 0.965}); }
+}
+[role="button"]:focus-visible, [role="link"]:focus-visible, [role="tab"]:focus-visible, [role="radio"]:focus-visible, [role="switch"]:focus-visible, [role="imagebutton"]:focus-visible { outline: 2px solid ${accent}; outline-offset: 2px; }
+`;
 
 function Badge({ count }: { count: number }) {
   const c = useColors();
@@ -43,32 +52,44 @@ function Badge({ count }: { count: number }) {
   );
 }
 
-function SideItem({ icon, label, selected, onPress, badge = 0 }: { icon: AndroidSymbol; label: string; selected?: boolean; onPress: () => void; badge?: number }) {
+function SideItem({ icon, label, small, keys, selected, onPress, badge = 0 }: { icon: AndroidSymbol; label: string; small: boolean; keys?: string; selected?: boolean; onPress: () => void; badge?: number }) {
   const c = useColors();
   const [hover, setHover] = useState(false);
+  const tip: object = { title: [small ? label : '', keys].filter(Boolean).join(' · ') || undefined };
   return (
-    <Pressable
-      onPress={onPress}
-      onHoverIn={() => setHover(true)}
-      onHoverOut={() => setHover(false)}
-      accessibilityRole="link"
-      accessibilityLabel={badge ? `${label}, ${badge} unread` : label}
-      aria-current={selected ? 'page' : undefined}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.md,
-        minHeight: 46,
-        paddingHorizontal: space.md,
-        borderRadius: radius.md,
-        backgroundColor: selected ? c.accentSoft : hover ? c.surface2 : 'transparent',
-      }}>
-      <SymbolView name={{ web: icon, android: icon }} tintColor={selected ? c.accent : c.muted} size={22} />
-      <T variant="strong" color={selected ? c.accent : c.ink} style={{ flex: 1 }}>
-        {label}
-      </T>
-      <Badge count={badge} />
-    </Pressable>
+    <View {...tip}>
+      <Pressable
+        onPress={onPress}
+        onHoverIn={() => setHover(true)}
+        onHoverOut={() => setHover(false)}
+        accessibilityRole="link"
+        accessibilityLabel={badge ? `${label}, ${badge} unread` : label}
+        aria-current={selected ? 'page' : undefined}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: small ? 'center' : 'flex-start',
+          gap: space.md,
+          minHeight: 46,
+          paddingHorizontal: small ? 0 : space.md,
+          borderRadius: radius.md,
+          backgroundColor: selected ? c.accentSoft : hover ? c.surface2 : 'transparent',
+        }}>
+        <SymbolView name={{ web: icon, android: icon }} tintColor={selected ? c.accent : c.muted} size={22} />
+        {!small && (
+          <T variant="strong" color={selected ? c.accent : c.ink} style={{ flex: 1 }}>
+            {label}
+          </T>
+        )}
+        {small ? (
+          <View style={{ position: 'absolute', top: 2, right: 2 }}>
+            <Badge count={badge} />
+          </View>
+        ) : (
+          <Badge count={badge} />
+        )}
+      </Pressable>
+    </View>
   );
 }
 
@@ -95,12 +116,12 @@ function BottomItem({ item, selected, badge }: { item: Item; selected: boolean; 
 }
 
 /**
- * Love Birds on a computer: a menu down the side that stays put on every screen, and the screen in the
- * middle. The window's title and icon show how many messages are waiting.
+ * Love Birds on a computer: a menu down the side that stays put on every screen, and the screen beside it. The window's title and icon show how many messages are waiting.
  */
 export function Shell({ children }: { children: ReactNode }) {
   const c = useColors();
   const ctx = useCouple();
+  const dark = useColorScheme() === 'dark';
   const path = usePathname();
   const { width } = useWindowDimensions();
   const { settings, unlocked, lockNow } = useAppLock();
@@ -152,35 +173,88 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('wheel', onWheel);
   }, []);
 
-  const wide = width >= WIDE;
+  // Shortcuts: Alt+1 to 5 for the tabs, Ctrl+K to search the chat, Esc to go back or close a form.
+  useEffect(() => {
+    if (!linked || !unlocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      // While a panel or a photo is open, keys belong to it.
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const tab = /^Digit([1-5])$/.exec(e.code);
+      if (e.altKey && !e.ctrlKey && !e.metaKey && tab) {
+        e.preventDefault();
+        go(ITEMS[Number(tab[1]) - 1].href);
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        e.preventDefault();
+        if (path !== '/chat-search') router.push('/chat-search');
+      } else if (e.key === 'Escape' && !e.isComposing) {
+        // The first Esc leaves the box you're typing in, so a form with words in it doesn't vanish.
+        const typing = document.activeElement;
+        if (typing instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(typing.tagName)) typing.blur();
+        else if (!ITEMS.some((i) => i.href === path) && router.canGoBack()) router.back();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [linked, unlocked, path]);
+
+  // A pop-up when messages come in while you're in another window, if you've switched them on in Settings.
+  const partnerName = ctx?.partner.name;
+  const before = useRef<number | null>(null);
+  useEffect(() => {
+    // The first count is what was already waiting when Love Birds opened.
+    if (unread === null) return;
+    const more = before.current !== null && unread > before.current;
+    before.current = unread;
+    if (more && partnerName && !document.hasFocus()) popUp(partnerName, unread === 1 ? 'Sent you a message' : `${unread} messages waiting`, () => go('/chat'));
+  }, [unread, partnerName]);
+
+  // A file dropped anywhere but the chat does nothing, instead of the browser leaving Love Birds to open it.
+  useEffect(() => {
+    const ignore = (e: DragEvent) => e.dataTransfer?.types.includes('Files') && e.preventDefault();
+    window.addEventListener('dragover', ignore);
+    window.addEventListener('drop', ignore);
+    return () => {
+      window.removeEventListener('dragover', ignore);
+      window.removeEventListener('drop', ignore);
+    };
+  }, []);
+
+  // Buttons that are only a picture say what they do when you rest the mouse on them.
+  useEffect(() => {
+    const onOver = (e: MouseEvent) => {
+      const el = (e.target as Element).closest?.('[aria-label][role="button"]');
+      if (el && el.clientWidth <= 72 && el.clientHeight <= 72) el.setAttribute('title', el.getAttribute('aria-label') ?? '');
+    };
+    document.addEventListener('mouseover', onOver, { passive: true });
+    return () => document.removeEventListener('mouseover', onOver);
+  }, []);
+
+  const wide = width >= NARROW;
+  const small = width < FULL_MENU;
   const onTab = ITEMS.some((i) => i.href === path);
 
   return (
     <View style={{ flex: 1, flexDirection: wide ? 'row' : 'column', backgroundColor: c.page }}>
+      <style>{mouseStyles(c.accent, c.line, c.muted, dark)}</style>
       {linked && wide && (
-        <View role="navigation" style={{ width: 232, padding: space.md, gap: 4, backgroundColor: c.surface, borderRightWidth: 1, borderRightColor: c.line }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, paddingVertical: space.md, marginBottom: space.sm }}>
+        <View role="navigation" style={{ width: menuWidth(width), padding: space.md, gap: 4, backgroundColor: c.surface, borderRightWidth: 1, borderRightColor: c.line }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: small ? 'center' : 'flex-start', gap: space.sm, paddingHorizontal: small ? 0 : space.sm, paddingVertical: space.md, marginBottom: space.sm }}>
             <LoveBirdsMark size={40} />
-            <T variant="heading">Love Birds</T>
+            {!small && <T variant="heading">Love Birds</T>}
           </View>
-          {ITEMS.map((i) => (
-            <SideItem key={i.href} icon={i.icon} label={i.label} selected={path === i.href} badge={i.href === '/chat' ? unread : 0} onPress={() => go(i.href)} />
+          {ITEMS.map((i, n) => (
+            <SideItem key={i.href} small={small} icon={i.icon} label={i.label} keys={`Alt+${n + 1}`} selected={path === i.href} badge={i.href === '/chat' ? (unread ?? 0) : 0} onPress={() => go(i.href)} />
           ))}
           <View style={{ flex: 1 }} />
-          {settings.on && <SideItem icon="lock" label="Lock now" onPress={lockNow} />}
-          <SideItem icon={SETTINGS.icon} label={SETTINGS.label} selected={path === SETTINGS.href} onPress={() => path !== SETTINGS.href && go(SETTINGS.href)} />
+          {settings.on && <SideItem small={small} icon="lock" label="Lock now" onPress={lockNow} />}
+          <SideItem small={small} icon={SETTINGS.icon} label={SETTINGS.label} selected={path === SETTINGS.href} onPress={() => path !== SETTINGS.href && go(SETTINGS.href)} />
         </View>
       )}
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        {width > COLUMN && <ThemeBackdrop />}
-        <View style={{ flex: 1, width: '100%', maxWidth: COLUMN, overflow: 'hidden', borderColor: c.line, borderLeftWidth: width > COLUMN + 232 ? 1 : 0, borderRightWidth: width > COLUMN + 232 ? 1 : 0 }}>
-          {children}
-        </View>
-      </View>
+      <View style={{ flex: 1 }}>{children}</View>
       {linked && !wide && onTab && (
         <View role="navigation" style={{ flexDirection: 'row', backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line }}>
           {ITEMS.map((i) => (
-            <BottomItem key={i.href} item={i} selected={path === i.href} badge={i.href === '/chat' ? unread : 0} />
+            <BottomItem key={i.href} item={i} selected={path === i.href} badge={i.href === '/chat' ? (unread ?? 0) : 0} />
           ))}
         </View>
       )}

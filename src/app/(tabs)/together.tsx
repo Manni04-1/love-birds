@@ -8,6 +8,7 @@ import { DateIdeasPanel } from '@/components/date-ideas';
 import { GamesPanel } from '@/components/games-panel';
 import { Row, T } from '@/components/ui';
 import { UsPanel } from '@/components/us-panel';
+import { pageWidth, useDesk } from '@/lib/desk';
 import { useCouple } from '@/lib/session';
 import { radius, space, tabBarInset, useColors } from '@/lib/theme';
 
@@ -23,6 +24,7 @@ const isTab = (v: unknown): v is Tab => TABS.some((t) => t.key === v);
 
 export default function Together() {
   const c = useColors();
+  const { wide } = useDesk();
   const ctx = useCouple();
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>(isTab(params.tab) ? params.tab : 'us');
@@ -44,7 +46,7 @@ export default function Together() {
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page }}>
       <ThemeBackdrop />
-      <Row style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, justifyContent: 'space-between' }}>
+      <Row style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, justifyContent: 'space-between', ...(wide && { ...pageWidth, paddingHorizontal: space.xl }) }}>
         <T variant="title">Together</T>
         <Row gap={0} style={{ backgroundColor: c.surface2, borderRadius: radius.pill, padding: 3 }}>
           {TABS.map((t) => {
@@ -67,7 +69,7 @@ export default function Together() {
       {tab === 'us' ? (
         <UsPanel />
       ) : tab === 'ideas' ? (
-        <View style={{ flex: 1, paddingBottom: tabBarInset + space.md }}>
+        <View style={{ flex: 1, paddingBottom: tabBarInset + space.md, ...(wide && pageWidth) }}>
           <DateIdeasPanel />
         </View>
       ) : (
