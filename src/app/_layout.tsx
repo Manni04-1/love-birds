@@ -95,6 +95,7 @@ function Routes() {
         <Stack.Screen name="wishlist" />
         <Stack.Screen name="our-story" />
         <Stack.Screen name="coupons" />
+        <Stack.Screen name="love-jar" />
         <Stack.Screen name="trip-fund" />
         <Stack.Screen name="recap" />
         <Stack.Screen name="iou" />

@@ -3,19 +3,19 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { addDays, clockLabel, parseISODate, shortDate, toISODate, today } from './dates';
 import { supabase } from './supabase';
-import type { Coupon, Letter, Memory, Wish } from './types';
+import type { Coupon, JarNote, Letter, Memory, Wish } from './types';
 
 /* Arranging Home --------------------------------------------------------- */
 
-export type HomeSection = 'waiting' | 'today' | 'us' | 'coming' | 'lookback' | 'memory';
+export type HomeSection = 'waiting' | 'today' | 'us' | 'world' | 'coming' | 'lookback';
 
 export const SECTIONS: { key: HomeSection; emoji: string; label: string }[] = [
   { key: 'waiting', emoji: '🎁', label: "Something's waiting" },
   { key: 'today', emoji: '☀️', label: 'Today' },
-  { key: 'us', emoji: '💓', label: 'Moods, thinking of you, home safe' },
+  { key: 'us', emoji: '💓', label: 'Moods, surprises, home safe' },
+  { key: 'world', emoji: '🏡', label: 'Our little world' },
   { key: 'coming', emoji: '📅', label: 'Coming up' },
   { key: 'lookback', emoji: '🕰️', label: 'On this day' },
-  { key: 'memory', emoji: '📸', label: 'Latest memory' },
 ];
 
 const DEFAULT_ORDER = SECTIONS.map((s) => s.key);
@@ -168,7 +168,8 @@ export async function loadLookBack(coupleId: string, userId: string): Promise<Lo
 
 /* Something's waiting for you -------------------------------------------- */
 
-export type Waiting = { key: string; emoji: string; title: string; sub: string; href: string };
+/** look: how its card is drawn. status: a word or two on what it's waiting for. */
+export type Waiting = { key: string; emoji: string; title: string; sub: string; status: string; look: 'letter' | 'coupon' | 'plain'; href: string };
 
 const SEEN_KEY = 'home-waiting-seen';
 const FRESH_DAYS = 14;
@@ -176,10 +177,12 @@ const FRESH_DAYS = 14;
 /** Unopened letters, new coupons and wishes, and coupons to make happen, newest first. */
 export async function loadWaiting(coupleId: string, userId: string, partnerName: string): Promise<Waiting[]> {
   const since = addDays(today(), -FRESH_DAYS).toISOString();
-  const [letters, coupons, wishes] = await Promise.all([
+  const [letters, coupons, wishes, jar] = await Promise.all([
     supabase.rpc('get_letters'),
     supabase.from('coupons').select('*').eq('couple_id', coupleId).order('created_at', { ascending: false }).limit(50),
     supabase.from('wishes').select('*').eq('couple_id', coupleId).neq('user_id', userId).gte('created_at', since).order('created_at', { ascending: false }).limit(10),
+    // Missing until love-jar.sql has run: then there's nothing in it.
+    supabase.rpc('get_jar'),
   ]);
   const out: (Waiting & { at: string })[] = [];
   const now = Date.now();
@@ -190,21 +193,35 @@ export async function loadWaiting(coupleId: string, userId: string, partnerName:
       key: `letter:${l.id}`,
       at: l.unlock_at ?? l.created_at,
       emoji: l.unlock_at ? '⏳' : '💌',
-      title: l.unlock_at ? `A time capsule from ${partnerName} just unlocked` : `A letter from ${partnerName} is waiting`,
-      sub: l.occasion,
+      title: l.occasion,
+      sub: l.unlock_at ? `A time capsule from ${partnerName}, now unlocked` : `A letter from ${partnerName}`,
+      status: 'Open it',
+      look: 'letter',
       href: '/letters',
     });
   }
   for (const x of (coupons.data ?? []) as Coupon[]) {
     if (x.from_user !== userId && !x.redeemed_at && x.created_at >= since)
-      out.push({ key: `coupon:${x.id}`, at: x.created_at, emoji: x.emoji || '🎟️', title: `${partnerName} gave you a love coupon`, sub: x.title, href: '/coupons' });
+      out.push({ key: `coupon:${x.id}`, at: x.created_at, emoji: x.emoji || '🎟️', title: 'A love coupon', sub: x.surprise ? 'A surprise, just for you' : `A little something from ${partnerName}`, status: 'Open it', look: 'coupon', href: '/coupons' });
     if (x.from_user === userId && x.redeemed_at && !x.done_at)
-      out.push({ key: `redeemed:${x.id}`, at: x.redeemed_at, emoji: x.emoji || '🎟️', title: `${partnerName} cashed in a coupon`, sub: `${x.title}. Time to make it happen!`, href: '/coupons' });
+      out.push({ key: `redeemed:${x.id}`, at: x.redeemed_at, emoji: x.emoji || '🎟️', title: x.title, sub: `${partnerName} cashed in this coupon`, status: 'Make it happen', look: 'plain', href: '/coupons' });
   }
   for (const w of (wishes.data ?? []) as Wish[]) {
     if (w.received_on) continue;
-    out.push({ key: `wish:${w.id}`, at: w.created_at, emoji: w.emoji || '🎁', title: `${partnerName} added to their wishlist`, sub: w.title, href: '/wishlist?who=partner' });
+    out.push({ key: `wish:${w.id}`, at: w.created_at, emoji: w.emoji || '🎁', title: w.title, sub: `New on ${partnerName}'s wishlist`, status: 'Take a look', look: 'plain', href: '/wishlist?who=partner' });
   }
+  const folded = ((jar.data ?? []) as JarNote[]).filter((n) => n.from_user !== userId && !n.opened_at);
+  if (folded.length)
+    out.push({
+      key: `jar:${folded[0].id}`,
+      at: folded[0].created_at,
+      emoji: '🫙',
+      title: folded.length === 1 ? 'A note in your Love Jar' : `${folded.length} notes in your Love Jar`,
+      sub: `Dropped in by ${partnerName}`,
+      status: 'Pull one out',
+      look: 'plain',
+      href: '/love-jar',
+    });
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 

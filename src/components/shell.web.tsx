@@ -3,23 +3,28 @@ import { router, usePathname } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, useColorScheme, useWindowDimensions, View } from 'react-native';
 
+import { AnimalPortrait } from '@/components/animal-art';
 import { PinSetup, useAppLock } from '@/components/app-lock';
+import { HeartShape } from '@/components/hero';
 import { LoveBirdsMark } from '@/components/mark';
+import { PartnerCard } from '@/components/partner-card';
 import { T } from '@/components/ui';
 import { Alert } from '@/lib/alert';
-import { FULL_MENU, menuWidth, NARROW } from '@/lib/desk';
+import { foldMenu, FULL_MENU, menuWidth, NARROW, useMenuFolded } from '@/lib/desk';
 import { go } from '@/lib/go';
+import { useNewMemories } from '@/lib/new-memories';
 import { popUp } from '@/lib/pop-ups';
 import { useCouple } from '@/lib/session';
 import { radius, space, useColors } from '@/lib/theme';
 import { useUnreadCount } from '@/lib/unread';
 
-type Item = { href: string; label: string; icon: AndroidSymbol };
+/** short: the label where there's little room, along the bottom of a narrow window. */
+type Item = { href: string; label: string; short?: string; icon: AndroidSymbol };
 
 const ITEMS: Item[] = [
   { href: '/', label: 'Home', icon: 'home' },
-  { href: '/calendar', label: 'Calendar', icon: 'calendar_month' },
-  { href: '/chat', label: 'Chat', icon: 'chat_bubble' },
+  { href: '/calendar', label: 'Our calendar', short: 'Calendar', icon: 'calendar_month' },
+  { href: '/chat', label: 'Love notes', icon: 'chat_bubble' },
   { href: '/together', label: 'Together', icon: 'auto_awesome' },
   { href: '/memories', label: 'Memories', icon: 'photo_library' },
 ];
@@ -37,6 +42,7 @@ textarea { field-sizing: content; }
   [role="button"]:not([aria-disabled="true"]), [role="tab"], [role="radio"], [role="imagebutton"] { transition: filter 120ms; }
   [role="button"]:not([aria-disabled="true"]):hover, [role="tab"]:hover, [role="radio"]:hover, [role="imagebutton"]:hover { filter: brightness(${dark ? 1.14 : 0.965}); }
 }
+@media (prefers-reduced-motion: reduce) { .side-icon { transition: none !important; transform: none !important; } }
 [role="button"]:focus-visible, [role="link"]:focus-visible, [role="tab"]:focus-visible, [role="radio"]:focus-visible, [role="switch"]:focus-visible, [role="imagebutton"]:focus-visible { outline: 2px solid ${accent}; outline-offset: 2px; }
 `;
 
@@ -55,6 +61,8 @@ function Badge({ count }: { count: number }) {
 function SideItem({ icon, label, small, keys, selected, onPress, badge = 0 }: { icon: AndroidSymbol; label: string; small: boolean; keys?: string; selected?: boolean; onPress: () => void; badge?: number }) {
   const c = useColors();
   const [hover, setHover] = useState(false);
+  // The icon leans in a little as you point at it. mouseStyles switches that off when less motion is asked for.
+  const icons: object = { className: 'side-icon', style: { display: 'flex', transition: 'transform 160ms ease-out', transform: hover ? 'scale(1.14)' : 'none' } };
   const tip: object = { title: [small ? label : '', keys].filter(Boolean).join(' · ') || undefined };
   return (
     <View {...tip}>
@@ -63,21 +71,25 @@ function SideItem({ icon, label, small, keys, selected, onPress, badge = 0 }: { 
         onHoverIn={() => setHover(true)}
         onHoverOut={() => setHover(false)}
         accessibilityRole="link"
-        accessibilityLabel={badge ? `${label}, ${badge} unread` : label}
+        accessibilityLabel={badge ? `${label}, ${badge} new` : label}
         aria-current={selected ? 'page' : undefined}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: small ? 'center' : 'flex-start',
           gap: space.md,
-          minHeight: 46,
+          minHeight: 42,
           paddingHorizontal: small ? 0 : space.md,
           borderRadius: radius.md,
           backgroundColor: selected ? c.accentSoft : hover ? c.surface2 : 'transparent',
         }}>
-        <SymbolView name={{ web: icon, android: icon }} tintColor={selected ? c.accent : c.muted} size={22} />
+        {/* Where you are: a bar down the side as well as the colour. */}
+        {selected && <View style={{ position: 'absolute', left: 0, top: 9, bottom: 9, width: 4, borderRadius: 2, backgroundColor: c.accent }} />}
+        <div {...icons}>
+          <SymbolView name={{ web: icon, android: icon }} tintColor={selected ? c.accent : hover ? c.ink : c.muted} size={20} />
+        </div>
         {!small && (
-          <T variant="strong" color={selected ? c.accent : c.ink} style={{ flex: 1 }}>
+          <T variant="strong" numberOfLines={1} color={selected ? c.accent : c.ink} style={{ flex: 1, fontSize: 15, fontWeight: selected ? '800' : '600' }}>
             {label}
           </T>
         )}
@@ -99,7 +111,7 @@ function BottomItem({ item, selected, badge }: { item: Item; selected: boolean; 
     <Pressable
       onPress={() => go(item.href)}
       accessibilityRole="link"
-      accessibilityLabel={badge ? `${item.label}, ${badge} unread` : item.label}
+      accessibilityLabel={badge ? `${item.label}, ${badge} new` : item.label}
       aria-current={selected ? 'page' : undefined}
       style={{ flex: 1, alignItems: 'center', paddingVertical: space.sm, gap: 2 }}>
       <View style={{ paddingHorizontal: 18, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: selected ? c.accentSoft : 'transparent' }}>
@@ -109,7 +121,7 @@ function BottomItem({ item, selected, badge }: { item: Item; selected: boolean; 
         </View>
       </View>
       <T variant="fine" color={selected ? c.accent : c.muted} style={{ fontWeight: '700' }}>
-        {item.label}
+        {item.short ?? item.label}
       </T>
     </Pressable>
   );
@@ -230,34 +242,59 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   const wide = width >= NARROW;
-  const small = width < FULL_MENU;
+  const folded = useMenuFolded();
+  const small = width < FULL_MENU || folded;
+  const memories = useNewMemories(ctx?.couple.id, ctx?.userId);
+  const [cardOpen, setCardOpen] = useState(false);
+  const badgeFor = (href: string) => (href === '/chat' ? (unread ?? 0) : href === '/memories' ? memories : 0);
   const onTab = ITEMS.some((i) => i.href === path);
 
   return (
     <View style={{ flex: 1, flexDirection: wide ? 'row' : 'column', backgroundColor: c.page }}>
       <style>{mouseStyles(c.accent, c.line, c.muted, dark)}</style>
       {linked && wide && (
-        <View role="navigation" style={{ width: menuWidth(width), padding: space.md, gap: 4, backgroundColor: c.surface, borderRightWidth: 1, borderRightColor: c.line }}>
+        <View role="navigation" style={{ width: menuWidth(width, folded), padding: space.md, gap: 4, backgroundColor: c.surface, borderRightWidth: 1, borderRightColor: c.line }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: small ? 'center' : 'flex-start', gap: space.sm, paddingHorizontal: small ? 0 : space.sm, paddingVertical: space.md, marginBottom: space.sm }}>
-            <LoveBirdsMark size={40} />
+            <LoveBirdsMark size={36} />
             {!small && <T variant="heading">Love Birds</T>}
           </View>
           {ITEMS.map((i, n) => (
-            <SideItem key={i.href} small={small} icon={i.icon} label={i.label} keys={`Alt+${n + 1}`} selected={path === i.href} badge={i.href === '/chat' ? (unread ?? 0) : 0} onPress={() => go(i.href)} />
+            <SideItem key={i.href} small={small} icon={i.icon} label={i.label} keys={`Alt+${n + 1}`} selected={path === i.href} badge={badgeFor(i.href)} onPress={() => go(i.href)} />
           ))}
           <View style={{ flex: 1 }} />
-          {settings.on && <SideItem small={small} icon="lock" label="Lock now" onPress={lockNow} />}
+          {settings.on && <SideItem small={small} icon="lock" label="Lock app" onPress={lockNow} />}
           <SideItem small={small} icon={SETTINGS.icon} label={SETTINGS.label} selected={path === SETTINGS.href} onPress={() => path !== SETTINGS.href && go(SETTINGS.href)} />
+          {width >= FULL_MENU && <SideItem small={small} icon={folded ? 'keyboard_double_arrow_right' : 'keyboard_double_arrow_left'} label={folded ? 'Open the menu' : 'Fold the menu'} onPress={() => foldMenu(!folded)} />}
+          {/* The two of you, at the foot of the menu. */}
+          <Pressable
+            onPress={() => setCardOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${ctx.partner.name}'s profile`}
+            style={{ flexDirection: small ? 'column' : 'row', alignItems: 'center', gap: small ? 2 : space.sm, marginTop: space.sm, paddingTop: space.md, paddingHorizontal: small ? 0 : space.xs, borderTopWidth: 1, borderTopColor: c.line }}>
+            <View style={{ flexDirection: small ? 'column' : 'row', alignItems: 'center' }}>
+              <AnimalPortrait name={ctx.profile.name} animal={ctx.profile.animal} size={38} />
+              <View style={{ margin: -5, zIndex: 1 }}>
+                <HeartShape size={16} color={c.accent} />
+              </View>
+              <AnimalPortrait name={ctx.partner.name} animal={ctx.partner.animal} partner size={38} />
+            </View>
+            {!small && (
+              <T variant="small" numberOfLines={2} style={{ flex: 1, fontWeight: '700' }}>
+                {ctx.profile.name} & {ctx.partner.name}
+              </T>
+            )}
+          </Pressable>
         </View>
       )}
       <View style={{ flex: 1 }}>{children}</View>
       {linked && !wide && onTab && (
         <View role="navigation" style={{ flexDirection: 'row', backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.line }}>
           {ITEMS.map((i) => (
-            <BottomItem key={i.href} item={i} selected={path === i.href} badge={i.href === '/chat' ? (unread ?? 0) : 0} />
+            <BottomItem key={i.href} item={i} selected={path === i.href} badge={badgeFor(i.href)} />
           ))}
         </View>
       )}
+      {linked && <PartnerCard open={cardOpen} onClose={() => setCardOpen(false)} />}
       <PinSetup task={choosingPin ? 'on' : null} onClose={() => setChoosingPin(false)} />
     </View>
   );

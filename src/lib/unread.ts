@@ -1,7 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import { supabase } from './supabase';
+
+let shared = 0;
+const listeners = new Set<() => void>();
+
+/** The count the tab bar already keeps, for anywhere else that shows it, without a second live connection. */
+export function useUnreadShown(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => shared,
+    () => 0,
+  );
+}
 
 /** How many of your partner's messages you haven't read yet, or null until they've been counted. Updates live. */
 export function useUnreadCount(coupleId: string | undefined, userId: string | undefined): number | null {
@@ -17,7 +32,10 @@ export function useUnreadCount(coupleId: string | undefined, userId: string | un
       .is('read_at', null)
       .is('unsent_at', null);
     // Offline, the last count stands.
-    if (!error) setCount(n ?? 0);
+    if (error) return;
+    setCount(n ?? 0);
+    shared = n ?? 0;
+    listeners.forEach((cb) => cb());
   }, [coupleId, userId]);
 
   useEffect(() => {

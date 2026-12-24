@@ -13,8 +13,8 @@ import { useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { challengeSummary, loadBucket, loadChallengeTicks, tickChallenge, untickChallenge, type ChallengeTick, type ChallengeWeek } from '@/lib/together';
-import { radius, space, tabBarInset, useColors } from '@/lib/theme';
-import type { BucketItem, Decider, Fund, FundEntry } from '@/lib/types';
+import { cardShadow, radius, space, tabBarInset, useColors } from '@/lib/theme';
+import type { BucketItem, Decider, Fund, FundEntry, JarNote } from '@/lib/types';
 
 function Check({ on, label }: { on: boolean; label: string }) {
   const c = useColors();
@@ -261,6 +261,7 @@ function Tile({ emoji, title, sub, badge, onPress }: { emoji: string; title: str
         borderRadius: radius.lg,
         padding: space.md,
         gap: 2,
+        boxShadow: cardShadow(c),
         opacity: pressed ? 0.85 : 1,
         transform: [{ scale: pressed ? 0.98 : 1 }],
       })}>
@@ -322,6 +323,7 @@ export function UsPanel() {
   const [tonight, setTonight] = useState<Decider | null>(null);
   const [funds, setFunds] = useState<{ funds: Fund[]; entries: FundEntry[] }>({ funds: [], entries: [] });
   const [couponsReady, setCouponsReady] = useState(0);
+  const [jar, setJar] = useState(0);
   const [listOpen, setListOpen] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -337,16 +339,18 @@ export function UsPanel() {
   // The newer things. Any of these can fail until extras.sql has run, and then they just stay empty.
   const loadExtras = useCallback(async () => {
     if (!coupleId || !userId) return;
-    const [d, f, cp, li] = await Promise.all([
+    const [d, f, cp, li, j] = await Promise.all([
       supabase.rpc('get_tonight'),
       loadFunds(coupleId),
       supabase.from('coupons').select('id', { count: 'exact', head: true }).eq('couple_id', coupleId).neq('from_user', userId).is('redeemed_at', null),
       supabase.from('list_items').select('id', { count: 'exact', head: true }).eq('couple_id', coupleId).is('done_at', null),
+      supabase.rpc('get_jar'),
     ]);
     setTonight(d.error ? null : ((d.data as Decider | null) ?? null));
     setFunds(f.error ? { funds: [], entries: [] } : { funds: f.funds, entries: f.entries });
     setCouponsReady(cp.count ?? 0);
     setListOpen(li.count ?? 0);
+    setJar(((j.data ?? []) as JarNote[]).filter((n) => n.from_user !== userId && !n.opened_at).length);
   }, [coupleId, userId]);
 
   useFocusEffect(
@@ -444,6 +448,7 @@ export function UsPanel() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
         <Tile emoji="🍿" title="Tonight" sub="Can't decide? Swipe till you match" onPress={() => router.push('/tonight')} />
         <Tile emoji="📝" title="Shared lists" sub="Groceries, to-dos and your watchlist" badge={listOpen ? `${listOpen} to do` : undefined} onPress={() => router.push('/lists')} />
+        <Tile emoji="🫙" title="Love Jar" sub="Little notes to pull out when you need one" badge={jar ? `${jar} for you` : undefined} onPress={() => router.push('/love-jar')} />
         <Tile emoji="🎁" title="Wishlists" sub={`What you'd love, and what ${partner.name} would`} onPress={() => router.push('/wishlist')} />
         <Tile emoji="📖" title="Our story" sub="Your firsts and big moments" onPress={() => router.push('/our-story')} />
         <Tile emoji="🎟️" title="Love coupons" sub="Give a treat. They cash it in when they like" badge={couponsReady ? `${couponsReady} for you` : undefined} onPress={() => router.push('/coupons')} />

@@ -1,10 +1,11 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { BackHeader } from '@/components/game-ui';
+import { Photo } from '@/components/photo';
 import { Button, Chip, DateField, ErrorText, Field, Glyph, Row, Sheet, T } from '@/components/ui';
 import { STORY_IDEAS } from '@/content/story';
 import { addDays, daysBetween, longDate, parseISODate, today } from '@/lib/dates';
@@ -13,8 +14,8 @@ import { useCouple } from '@/lib/session';
 import { specialDays } from '@/lib/special-days';
 import { useMilestones } from '@/lib/story';
 import { friendlyError, supabase } from '@/lib/supabase';
-import { space, useColors } from '@/lib/theme';
-import type { Milestone } from '@/lib/types';
+import { radius, space, useColors } from '@/lib/theme';
+import type { Memory, Milestone } from '@/lib/types';
 
 const EMOJIS = ['💞', '👀', '🌹', '💋', '💬', '💑', '✈️', '🏡', '🐶', '💍', '💒', '👶', '🎓', '🎉', '🌍', '⭐'];
 
@@ -35,7 +36,7 @@ function sinceLabel(iso: string) {
   return `${days} ${days === 1 ? 'day' : 'days'} ago`;
 }
 
-type Entry = { key: string; day: string; emoji: string; title: string; note: string | null; milestone: Milestone | null };
+type Entry = { key: string; day: string; emoji: string; title: string; note: string | null; milestone: Milestone | null; photo?: string };
 
 type Draft = { id: string | null; title: string; emoji: string; day: string | null; note: string; yearly: boolean };
 
@@ -50,7 +51,23 @@ export default function OurStory() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [photos, setPhotos] = useState<Memory[]>([]);
+  const [withPhotos, setWithPhotos] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!coupleId) return;
+      supabase
+        .from('memories')
+        .select('*')
+        .eq('couple_id', coupleId)
+        .not('photo_path', 'is', null)
+        .order('happened_on', { ascending: false })
+        .limit(150)
+        .then(({ data }) => data && setPhotos(data as Memory[]));
+    }, [coupleId]),
+  );
 
   if (!ctx || !coupleId) return null;
   const { couple, partner, profile } = ctx;
@@ -60,6 +77,7 @@ export default function OurStory() {
       ? [{ key: 'together', day: couple.together_since, emoji: '💞', title: 'We got together', note: null, milestone: null }]
       : []),
     ...milestones.map((m) => ({ key: m.id, day: m.happened_on, emoji: m.emoji || '💞', title: m.title, note: m.note, milestone: m })),
+    ...(withPhotos ? photos.map((m) => ({ key: `memory:${m.id}`, day: m.happened_on, emoji: '📷', title: m.caption, note: m.place, milestone: null, photo: m.photo_path! })) : []),
   ].sort((a, b) => a.day.localeCompare(b.day));
 
   const have = new Set(milestones.map((m) => m.title.trim().toLowerCase()));
@@ -124,6 +142,13 @@ export default function OurStory() {
           )}
         </View>
 
+        {photos.length > 0 && (
+          <Row gap={space.sm}>
+            <Chip label="With our photos" selected={withPhotos} onPress={() => setWithPhotos(true)} />
+            <Chip label="Big moments only" selected={!withPhotos} onPress={() => setWithPhotos(false)} />
+          </Row>
+        )}
+
         {entries.length === 0 ? (
           <View style={{ gap: space.sm }}>
             <T variant="small" muted>
@@ -137,20 +162,26 @@ export default function OurStory() {
               return (
                 <Pressable
                   key={e.key}
-                  onPress={() => (e.milestone ? edit(e.milestone) : router.push('/settings'))}
+                  onPress={() => (e.milestone ? edit(e.milestone) : router.push(e.photo ? '/memories' : '/settings'))}
                   accessibilityRole="button"
                   accessibilityLabel={`${e.title}, ${longDate(e.day)}`}
-                  accessibilityHint={e.milestone ? 'Change or remove it' : 'Change it in Settings'}
+                  accessibilityHint={e.milestone ? 'Change or remove it' : e.photo ? 'Opens Memories' : 'Change it in Settings'}
                   style={({ pressed }) => ({ flexDirection: 'row', gap: space.md, opacity: pressed ? 0.75 : 1 })}>
                   <View style={{ width: 48, alignItems: 'center' }}>
-                    <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: c.accentSoft, borderWidth: 2, borderColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
-                      <T style={{ fontSize: 22, lineHeight: 28 }}>{e.emoji}</T>
-                    </View>
+                    {/* The big moments get a badge; a photo between them is just a dot on the line. */}
+                    {e.photo ? (
+                      <View style={{ width: 14, height: 14, borderRadius: 7, marginVertical: 6, backgroundColor: c.accent }} />
+                    ) : (
+                      <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: c.accentSoft, borderWidth: 2, borderColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
+                        <T style={{ fontSize: 22, lineHeight: 28 }}>{e.emoji}</T>
+                      </View>
+                    )}
                     {!last && <View style={{ flex: 1, width: 3, minHeight: 24, backgroundColor: c.line, borderRadius: 2 }} />}
                   </View>
                   <View style={{ flex: 1, paddingTop: 4, paddingBottom: last ? 0 : space.lg, gap: 2 }}>
                     <T variant="eyebrow">{longDate(e.day)}</T>
-                    <T variant="strong" style={{ fontSize: 18 }}>
+                    {e.photo ? <Photo path={e.photo} style={{ width: '100%', maxWidth: 420, aspectRatio: 1.5, borderRadius: radius.md, marginVertical: 4 }} /> : null}
+                    <T variant="strong" style={{ fontSize: e.photo ? 16 : 18 }}>
                       {e.title}
                     </T>
                     {!!e.note && <T variant="small">{e.note}</T>}

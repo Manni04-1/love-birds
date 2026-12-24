@@ -14,6 +14,7 @@ import { MemoryBook } from '@/components/memory-book';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { Button, Empty, ErrorText, Field, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { parseISODate, shortDate, toISODate, today } from '@/lib/dates';
+import { seeMemories } from '@/lib/new-memories';
 import { pageWidth, useDesk } from '@/lib/desk';
 import { go } from '@/lib/go';
 import { likeDailyPhoto } from '@/lib/daily';
@@ -242,6 +243,7 @@ export default function Memories() {
     useCallback(() => {
       load();
       loadExtra();
+      seeMemories();
     }, [load, loadExtra]),
   );
 

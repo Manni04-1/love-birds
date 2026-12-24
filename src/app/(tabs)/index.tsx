@@ -8,30 +8,36 @@ import { ThemeBackdrop } from '@/components/backdrop';
 import { AnimalPortrait, hasArt } from '@/components/animal-art';
 import { Critters } from '@/components/critters';
 import { GestureCard, HeartBurst, MoodPicker, NudgeToast, TilePhoto, TodayTile } from '@/components/daily';
-import { HeartShape, Hero, heroInk, usePulse, useReducedMotion } from '@/components/hero';
-import { ArrangeSheet, ComingUp, DoneTicks, LookBackCard, UsStrip, WaitingCard, type DoneItem } from '@/components/home-parts';
+import { Fireflies, HeartShape, Hero, heroInk, usePulse, useReducedMotion } from '@/components/hero';
+import { ArrangeSheet, ComingUp, DoneTicks, LittleWorld, LookBackCard, UsStrip, WaitingCard, type DoneItem } from '@/components/home-parts';
 import { HomeSafeAlert, useHomeSafe } from '@/components/home-safe';
 import { IouHomeCard } from '@/components/iou';
 import { PartnerCard } from '@/components/partner-card';
 import { Photo } from '@/components/photo';
+import { SurpriseSheet } from '@/components/surprises';
+import { FloatingHearts } from '@/components/floating-hearts';
+import { TogetherCount } from '@/components/together-count';
 import { Button, Card, DateField, Glyph, HoldContext, Row, T } from '@/components/ui';
 import { gestureFor } from '@/content/gestures';
 import { saveMood, useCheckins, useDailyPhotos, useGestureDone, useMoods, useNudges } from '@/lib/daily';
-import { addDays, dayNumber, daysBetween, greeting, longDate, parseISODate, shortDate, toISODate, today } from '@/lib/dates';
+import { addDays, dayNumber, greeting, longDate, shortDate, toISODate, today } from '@/lib/dates';
 import { pageWidth, useDesk } from '@/lib/desk';
-import { ago, latestActivity, loadLastMessageFrom, loadLookBack, loadWaiting, useHomeLayout, useSeen, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
+import { ago, inDays, latestActivity, loadLastMessageFrom, loadLookBack, loadWaiting, useHomeLayout, useSeen, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
+import { countNewMemories, useNewMemoriesShown } from '@/lib/new-memories';
 import { songLine, useNowPlaying } from '@/lib/music';
 import { loadUpcoming, type Occurrence } from '@/lib/plans';
 import { guiltLevel, useIous } from '@/lib/iou';
-import { useQuestions } from '@/lib/questions';
+import { CATEGORY, useQuestions } from '@/lib/questions';
 import { monthKey, shiftMonth } from '@/lib/recap';
 import { useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
 import { specialDays } from '@/lib/special-days';
 import { useMilestones } from '@/lib/story';
 import { friendlyError, supabase } from '@/lib/supabase';
+import { maybeSurpriseCoupon } from '@/lib/surprises';
 import { radius, space, tabBarInset, useColors, useThemeName } from '@/lib/theme';
 import type { Memory } from '@/lib/types';
+import { useUnreadShown } from '@/lib/unread';
 
 
 /** A heart that beats between your two initials. */
@@ -44,19 +50,6 @@ function Heartbeat({ color, size = 34 }: { color: string; size?: number }) {
       <HeartShape size={size} color={color} />
     </Animated.View>
   );
-}
-
-/** "642 days together", plus a note on anniversaries and every hundredth day. */
-function milestone(since: string, days: number): string {
-  const start = parseISODate(since);
-  const t = today();
-  const years = t.getFullYear() - start.getFullYear();
-  if (years > 0 && t.getMonth() === start.getMonth() && t.getDate() === start.getDate()) {
-    return `🎉 Happy anniversary! ${years} ${years === 1 ? 'year' : 'years'} today`;
-  }
-  if (days > 0 && days % 100 === 0) return `🎉 ${days.toLocaleString('en-GB')} days today!`;
-  const next = Math.ceil((days + 1) / 100) * 100;
-  return `${next - days} ${next - days === 1 ? 'day' : 'days'} until day ${next.toLocaleString('en-GB')}`;
 }
 
 /** During the first week of a month, last month's recap. */
@@ -126,6 +119,11 @@ export default function Home() {
   const [moodOpen, setMoodOpen] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const [sentSurprise, setSentSurprise] = useState<{ emoji: string; n: number }>({ emoji: '🎁', n: 0 });
+  const [poke, setPoke] = useState(0);
+  const unread = useUnreadShown();
+  const newMemories = useNewMemoriesShown();
   const [showGesture, setShowGesture] = useState(false);
   const [plans, setPlans] = useState<Occurrence[]>([]);
   const [latest, setLatest] = useState<Memory | null>(null);
@@ -142,6 +140,9 @@ export default function Home() {
 
   const load = useCallback(async () => {
     if (!coupleId || !userId || !partnerId) return;
+    countNewMemories(coupleId, userId);
+    // Before looking at what's waiting, so one that turns up now shows straight away.
+    await maybeSurpriseCoupon(toISODate(today())).catch(() => {});
     const [upcoming, mems, back, wait, msg] = await Promise.all([
       loadUpcoming(coupleId, toISODate(today()), 3),
       supabase.from('memories').select('*').eq('couple_id', coupleId).order('happened_on', { ascending: false }).order('created_at', { ascending: false }).limit(1),
@@ -197,10 +198,9 @@ export default function Home() {
 
   if (!ctx) return null;
   const { profile, partner, couple, refresh } = ctx;
-  const days = together ? Math.max(0, daysBetween(parseISODate(together), today())) : 0;
   // Cartoon portraits (panda, kangaroo) are big and bold; emoji and initials stay small.
   const bigFaces = hasArt(profile.animal) || hasArt(partner.animal);
-  const face = bigFaces ? 104 : 52;
+  const face = bigFaces ? 124 : 72;
 
   async function saveSince() {
     if (!since) return;
@@ -281,6 +281,8 @@ export default function Home() {
         emoji: '📊',
         title: `Your ${recap.toLocaleDateString('en-GB', { month: 'long' })} together`,
         sub: 'Your monthly recap is ready',
+        status: 'See it',
+        look: 'plain',
         href: `/recap?month=${monthKey(recap)}`,
       }
     : null;
@@ -293,8 +295,41 @@ export default function Home() {
   const meToday = done > 0 || !!myMood || nudges.mine > 0;
   const themToday = !!q?.partner || !!ci?.partner || !!ph?.partner || !!theirMood || nudges.theirs > 0;
 
+  const latestMemory = latest ? (
+    <Card onPress={() => router.push('/memories')} accessibilityLabel="Open memories">
+      <Row gap={space.lg}>
+        <Photo path={latest.photo_path} style={{ width: 62, height: 62, borderRadius: radius.sm }} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <T variant="eyebrow">Latest memory</T>
+          <T variant="strong" numberOfLines={2}>
+            {latest.caption}
+          </T>
+          <T variant="small" muted numberOfLines={1}>
+            {shortDate(latest.happened_on)}
+            {latest.place ? ` · ${latest.place}` : ''}
+          </T>
+        </View>
+      </Row>
+    </Card>
+  ) : (
+    <Card onPress={() => router.push('/new-memory')}>
+      <T variant="eyebrow">Memories</T>
+      <T variant="strong">Save your first memory</T>
+      <T variant="small" muted>
+        A photo, a few words, and a date to remember.
+      </T>
+    </Card>
+  );
+
+  async function shareMood(emoji: string, word: string) {
+    await saveMood(couple.id, profile.id, emoji, word);
+    await reloadMoods();
+  }
+
   const sections: Record<HomeSection, ReactNode> = {
     waiting: waitingShown.length ? (
+      <View style={{ gap: space.md }}>
+        <SectionTitle>Waiting for you</SectionTitle>
       <WaitingCard
         items={waitingShown}
         onOpen={(w) => {
@@ -303,6 +338,7 @@ export default function Home() {
         }}
         onDismiss={(w) => mark(w.key)}
       />
+      </View>
     ) : null,
     today: (
       <View style={{ gap: space.md }}>
@@ -317,7 +353,7 @@ export default function Home() {
         {!q?.mine && (
           <Card tone="accent" onPress={() => router.push('/question')} accessibilityLabel="Open today's question">
             <T variant="eyebrow" color={c.onAccent}>
-              💬 Today&apos;s question
+              {q?.question?.category ? `${CATEGORY[q.question.category].emoji} Today's ${CATEGORY[q.question.category].label.toLowerCase()} question` : "💬 Today's question"}
             </T>
             <T variant="heading" color={c.onAccent}>
               {q?.question?.text ?? 'Loading…'}
@@ -345,46 +381,76 @@ export default function Home() {
         <DoneTicks items={ticks} />
       </View>
     ),
-    us: <UsStrip partnerName={partner.name} myMood={myMood} theirMood={theirMood} onPickMood={() => setMoodOpen(true)} nudges={nudges} hs={hs} />,
+    us: (
+      <UsStrip
+        me={{ name: profile.name, animal: profile.animal }}
+        partner={{ name: partner.name, animal: partner.animal }}
+        myMood={myMood}
+        theirMood={theirMood}
+        now={now}
+        onPickMood={() => setMoodOpen(true)}
+        onQuickMood={shareMood}
+        onOpenPartner={() => setCardOpen(true)}
+        onSurprise={() => setSurpriseOpen(true)}
+        nudges={nudges}
+        hs={hs}
+      />
+    ),
+    // The side menu already does this on a computer, so there it's only your latest memory.
+    world: wide ? (
+      latestMemory
+    ) : (
+      <View style={{ gap: space.md }}>
+        <SectionTitle>Our little world</SectionTitle>
+        <LittleWorld
+          items={[
+            { key: 'chat', icon: 'chat', title: 'Love notes', sub: unread ? `${unread} unread` : 'All caught up', count: unread, onPress: () => router.push('/chat') },
+            { key: 'calendar', icon: 'today', title: 'Our calendar', sub: plans.length ? `Next plan ${inDays(plans[0].start)}` : 'Plan something', onPress: () => router.push('/calendar') },
+            {
+              key: 'memories',
+              icon: 'photo',
+              title: 'Memories',
+              sub: newMemories ? `${newMemories} new from ${partner.name}` : latest ? latest.caption : 'Save your first',
+              count: newMemories,
+              photo: latest?.photo_path,
+              onPress: () => router.push('/memories'),
+            },
+            { key: 'jar', icon: 'heart', title: 'Love Jar', sub: 'Little notes to pull out', onPress: () => router.push('/love-jar') },
+          ]}
+        />
+      </View>
+    ),
     coming: (
       <View style={{ gap: space.md }}>
-        <SectionTitle>Coming up</SectionTitle>
+        <SectionTitle
+          right={
+            <Pressable
+              onPress={() => router.push('/new-plan')}
+              accessibilityRole="button"
+              accessibilityLabel="Add a plan"
+              hitSlop={6}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8, paddingRight: 12, minHeight: 34, borderRadius: radius.pill, backgroundColor: c.accent, opacity: pressed ? 0.8 : 1 })}>
+              <Glyph name="plus" color={c.onAccent} size={18} />
+              <T variant="small" color={c.onAccent} style={{ fontWeight: '700' }}>
+                Add
+              </T>
+            </Pressable>
+          }>
+          Coming up
+        </SectionTitle>
         <ComingUp plans={plans} special={special} />
       </View>
     ),
     lookback: lookBack ? <LookBackCard item={lookBack} /> : null,
-    memory: latest ? (
-      <Card onPress={() => router.push('/memories')} accessibilityLabel="Open memories">
-        <Row gap={space.lg}>
-          <Photo path={latest.photo_path} style={{ width: 62, height: 62, borderRadius: radius.sm }} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <T variant="eyebrow">Latest memory</T>
-            <T variant="strong" numberOfLines={2}>
-              {latest.caption}
-            </T>
-            <T variant="small" muted numberOfLines={1}>
-              {shortDate(latest.happened_on)}
-              {latest.place ? ` · ${latest.place}` : ''}
-            </T>
-          </View>
-        </Row>
-      </Card>
-    ) : (
-      <Card onPress={() => router.push('/new-memory')}>
-        <T variant="eyebrow">Memories</T>
-        <T variant="strong">Save your first memory</T>
-        <T variant="small" muted>
-          A photo, a few words, and a date to remember.
-        </T>
-      </Card>
-    ),
   };
 
+  const heroHeight = (together ? 412 : 346) + (bigFaces ? 52 : 0);
   const shown = layout.order.filter((k) => !layout.hidden.includes(k) && sections[k]);
   const section = (k: HomeSection) => <View key={k}>{sections[k]}</View>;
   const top = (
     <>
-      <Hero height={(together ? 366 : 326) + (bigFaces ? 52 : 0)}>
+      <Hero height={heroHeight}>
+        <Fireflies height={heroHeight} />
         <View style={{ flex: 1, padding: space.lg, justifyContent: 'space-between' }}>
           <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <View style={{ flex: 1, gap: 4 }}>
@@ -437,30 +503,23 @@ export default function Home() {
           </Row>
           <View style={{ alignItems: 'center' }}>
             <Row gap={0}>
-              <AnimalPortrait name={profile.name} animal={profile.animal} size={face} />
-              <Heartbeat color={heart} size={bigFaces ? 44 : 34} />
+              {/* Tap your own animal or the heart and it bursts into hearts. */}
+              <Pressable onPress={() => setPoke((n) => n + 1)} accessibilityRole="button" accessibilityLabel="Burst some hearts" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+                <AnimalPortrait name={profile.name} animal={profile.animal} size={face} />
+                <Heartbeat color={heart} size={bigFaces ? 50 : 40} />
+              </Pressable>
               <Pressable onPress={() => setCardOpen(true)} accessibilityRole="button" accessibilityLabel={`Open ${partner.name}'s profile`} hitSlop={6}>
                 <AnimalPortrait name={partner.name} animal={partner.animal} partner size={face} />
               </Pressable>
             </Row>
             {together ? (
-              <>
-                <T variant="display" color={ink.ink} style={[{ fontSize: 56, lineHeight: 62, marginTop: 4, fontVariant: ['tabular-nums'] }, shadow]}>
-                  {days.toLocaleString('en-GB')}
-                </T>
-                <T variant="strong" color={ink.ink} style={[{ marginTop: -4 }, shadow]}>
-                  days together
-                </T>
-                <T variant="small" color={ink.soft} style={[{ marginTop: 2 }, shadow]}>
-                  {bothDone ? '🎉 You both did everything today' : milestone(together, days)}
-                </T>
-              </>
+              <TogetherCount since={together} ink={ink.ink} soft={ink.soft} shadow={shadow} done={bothDone ? '🎉 You both did everything today' : undefined} />
             ) : (
               <T variant="strong" color={ink.ink} style={[{ marginTop: space.sm }, shadow]}>
                 Your love story starts here
               </T>
             )}
-            <HeartBurst burst={celebrate} color={heart} />
+            <HeartBurst burst={celebrate + poke} color={heart} />
           </View>
           <Critters
             mine={profile.animal}
@@ -545,12 +604,11 @@ export default function Home() {
         open={moodOpen}
         current={myMood}
         onClose={() => setMoodOpen(false)}
-        onSave={async (emoji, word) => {
-          await saveMood(couple.id, profile.id, emoji, word);
-          await reloadMoods();
-        }}
+        onSave={shareMood}
       />
       <PartnerCard open={cardOpen} onClose={() => setCardOpen(false)} onNudge={nudges.send} />
+      <SurpriseSheet open={surpriseOpen} onClose={() => setSurpriseOpen(false)} partnerName={partner.name} onSent={(emoji) => setSentSurprise((x) => ({ emoji, n: x.n + 1 }))} />
+      <FloatingHearts burst={sentSurprise.n} emoji={sentSurprise.emoji} />
       <ArrangeSheet open={arrangeOpen} onClose={() => setArrangeOpen(false)} layout={layout} onMove={move} onToggle={toggle} onReset={reset} />
     </SafeAreaView>
   );
