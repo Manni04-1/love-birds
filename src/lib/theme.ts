@@ -99,17 +99,17 @@ const BASE: Record<Exclude<ThemeName, 'roo'>, { light: Colors; dark: Colors }> =
       onDanger: '#FFFFFF',
     },
     dark: {
-      page: '#0F1A10',
-      surface: '#172518',
-      surface2: '#203222',
-      ink: '#E6F3DF',
-      muted: '#9DBB97',
-      line: '#2B412C',
-      accent: '#79C46F',
-      accentSoft: '#24402A',
-      onAccent: '#0C170D',
-      accent2: '#F5C45E',
-      onAccent2: '#0C170D',
+      page: '#102117',
+      surface: '#193323',
+      surface2: '#263F2D',
+      ink: '#E6EAD9',
+      muted: '#A3BBA0',
+      line: '#2F4C37',
+      accent: '#82C878',
+      accentSoft: '#284A31',
+      onAccent: '#0C1A10',
+      accent2: '#E65AA5',
+      onAccent2: '#1B0711',
       accent3: '#7EB8F2',
       onAccent3: '#0C170D',
       danger: '#FF7A6E',
@@ -297,6 +297,14 @@ export function paletteFor(name: ThemeName, dark: boolean): Colors {
 export function useColors(): Colors {
   const name = useContext(ThemeContext);
   return paletteFor(name, useColorScheme() === 'dark');
+}
+
+/** Your partner's colour, where the two of you show side by side (yours is the accent). A soft pink, or lilac when the theme is pink already. */
+export function usePartnerColor(): string {
+  const name = useContext(ThemeContext);
+  const dark = useColorScheme() === 'dark';
+  if (name === 'rose') return paletteFor(name, dark).accent3;
+  return dark ? '#E65AA5' : '#BE2F7C';
 }
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;

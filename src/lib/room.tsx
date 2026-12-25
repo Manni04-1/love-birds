@@ -55,7 +55,7 @@ type Room = {
 };
 
 /** The chat reactions. Each one floats up both screens when you pick it. */
-export const REACTIONS = ['❤️', '😂', '😍', '🥺', '😮', '🔥', '👍'];
+export const REACTIONS = ['❤️', '💋', '🥺', '😈', '🫂', '😂', '😍', '🔥', '😮', '👍'];
 
 /** Hearts float as heart shapes; any other reaction, or an emoji sent on its own, floats as itself. */
 function floatEmoji(emoji: unknown): string | null {

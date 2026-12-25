@@ -19,6 +19,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AlertHost } from '@/components/alert-host';
 import { AppLock } from '@/components/app-lock';
+import { CritterMoments } from '@/components/critter-moment';
 import { Intro } from '@/components/intro';
 import { Oops } from '@/components/oops';
 import { formOptions, screenFrame } from '@/components/screen-frame';
@@ -146,6 +147,7 @@ export default function RootLayout() {
               <Shell>
                 <Routes />
               </Shell>
+              <CritterMoments />
             </AppLock>
             <AlertHost />
             <Intro />

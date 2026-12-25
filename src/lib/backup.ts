@@ -53,6 +53,10 @@ const TABLES: { table: string; order: string[]; couple?: false }[] = [
   { table: 'memories', order: ['happened_on', 'id'] },
   { table: 'memory_loves', order: ['memory_id', 'user_id'], couple: false },
   { table: 'memory_comments', order: ['created_at', 'id'] },
+  { table: 'book_covers', order: ['couple_id'] },
+  { table: 'place_badges', order: ['badge'] },
+  { table: 'talk_talked', order: ['level', 'card_key'] },
+  { table: 'talk_favourites', order: ['user_id', 'level', 'card_key'] },
   { table: 'milestones', order: ['happened_on', 'id'] },
   { table: 'moods', order: ['day', 'user_id'] },
   { table: 'nudges', order: ['id'] },
@@ -211,6 +215,7 @@ function filesOf(data: Record<string, Row[]>): StoredFile[] {
   for (const m of data.memories) add(m.photo_path, 'photos');
   for (const p of data.daily_photos) add(p.photo_path, 'photos');
   for (const l of data.letters) add(l.photo_path, 'photos');
+  for (const b of data.book_covers) add(b.photo_path, 'photos');
   return [...found.values()];
 }
 

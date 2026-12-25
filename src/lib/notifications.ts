@@ -119,6 +119,7 @@ let chatOpen = false;
 export function setChatOpen(open: boolean) {
   chatOpen = open;
 }
+export const isChatOpen = () => chatOpen;
 
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({

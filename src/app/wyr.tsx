@@ -7,6 +7,7 @@ import { BackHeader, LevelPicker, Option, Panel, Pill } from '@/components/game-
 import { Button, ErrorText, Row, T } from '@/components/ui';
 import { levelInfo, unlockedLevels, WYR, type Level, type WyrQuestion } from '@/content/games';
 import { saveGameAnswer, sharedHeat, useGameAnswers, wyrStats } from '@/lib/games';
+import { useWinMoment } from '@/lib/moments';
 import { useCouple } from '@/lib/session';
 import { friendlyError } from '@/lib/supabase';
 import { space, useColors } from '@/lib/theme';
@@ -27,6 +28,8 @@ export default function WouldYouRather() {
   const [currentKey, setCurrentKey] = useState<string | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
   const [saveError, setSaveError] = useState('');
+  const played = currentKey ? answers.get(currentKey) : undefined;
+  useWinMoment(currentKey, played?.my_choice != null && played.my_choice === played.partner_choice, 'Same pick! You two just get each other.');
 
   if (!ctx) return null;
   const { profile, partner, couple } = ctx;

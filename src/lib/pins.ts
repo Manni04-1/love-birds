@@ -22,3 +22,9 @@ export function withPin(m: Message, who: string, on: boolean): Message {
   const latest = Object.entries(pins).sort(([, a], [, b]) => Date.parse(b) - Date.parse(a))[0];
   return { ...m, pins, pinned_at: latest?.[1] ?? null, pinned_by: latest?.[0] ?? null };
 }
+
+/** This person's pins put in the order given, first one first, the way order_pins saves them. */
+export function inOrder(ordered: Message[], who: string): Message[] {
+  const start = Date.now();
+  return ordered.map((m, i) => ({ ...m, pins: { ...(m.pins ?? {}), [who]: new Date(start - i * 1000).toISOString() } }));
+}

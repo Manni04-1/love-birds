@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { requestRecordingPermissionsAsync } from 'expo-audio';
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
 import { randomUUID } from 'expo-crypto';
 import { Image } from 'expo-image';
@@ -16,9 +16,10 @@ import { ChatSide, SIDE_WIDTH } from '@/components/chat-side';
 import { Composer, type ComposerHandle } from '@/components/composer';
 import { HoverTools, type HoverTool } from '@/components/hover-tools';
 import { KeyboardPad } from '@/components/keyboard-pad';
+import { PinBoard } from '@/components/pin-board';
 import { firstLink, LinkedText, LinkPreview } from '@/components/links';
 import { BigEmoji, HugBadge, HugScene, isTone, Scratch, toneText, ToneIn, TONES, type HugPlay, type Tone } from '@/components/chat-fun';
-import { bubbleInk, LoveBubble } from '@/components/love-bubble';
+import { bubbleGutter, bubbleInk, LoveBubble } from '@/components/love-bubble';
 import { EFFECTS, effectEmoji, isEffect, MessageEffect, type Effect } from '@/components/message-effect';
 import { PartnerCard } from '@/components/partner-card';
 import { ChatPhoto, Photo } from '@/components/photo';
@@ -31,20 +32,21 @@ import { DailyCardBubble, dailySnippet } from '@/components/daily-card';
 import { isTalkLevel, TalkCardBubble } from '@/components/talk-card';
 import { Avatar, Button, DateField, Glyph, IconButton, Row, Sheet, T } from '@/components/ui';
 import { TypingCritter } from '@/components/typing-critter';
-import { useVoicePlayback, VoiceNote, VoiceRecorder } from '@/components/voice';
+import { useVoicePlayback, VoiceNote, VoiceRecorder, type RecorderHandle } from '@/components/voice';
 import { levelInfo } from '@/content/games';
-import { hugFrom, parseSticker } from '@/content/stickers';
+import { parseSticker, touchOf, type Touch } from '@/content/stickers';
 import { addDays, clockLabel, dayLabel, daysBetween, parseISODate, toISODate, today } from '@/lib/dates';
 import { useDesk } from '@/lib/desk';
 import { onComputer, rightClick } from '@/lib/device';
 import { useDropPhotos } from '@/lib/drop-photos';
 import { burstFor, onlyEmoji } from '@/lib/emoji';
+import { hashRank } from '@/lib/games';
 import { go } from '@/lib/go';
 import { whileAway } from '@/lib/lock';
 import { setVibe, songKey, songLink, useSongs, withoutLink, type Song, type SongInfo } from '@/lib/music';
 import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpen } from '@/lib/notifications';
 import { MAX_PHOTOS, pickPhotos, photosFromFiles, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
-import { pinnedAt, pinsOf, withPin } from '@/lib/pins';
+import { inOrder, pinnedAt, pinsOf, withPin } from '@/lib/pins';
 import { REACTIONS, useRoom } from '@/lib/room';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -70,7 +72,8 @@ const snippet = (m: Message | undefined, me: string | undefined) => {
   if (m.unsent_at) return 'Unsent message';
   if (m.spicy) return m.burned_at ? '🔥 Spicy photo, burned' : '🔥 Spicy photo';
   if (covered(m, me)) return m.image_path ? '🙈 Secret photo' : '🙈 Secret message';
-  if (hugFrom(m.sticker)) return '🤗 Hug';
+  const touch = touchOf(m.sticker);
+  if (touch) return touch.kind === 'kiss' ? '💋 Kiss' : '🤗 Hug';
   if (m.body && m.daily_day) return dailySnippet(m.body);
   if (m.body) return isTalkLevel(m.talk_card) ? `${levelInfo(m.talk_card).emoji} ${m.body}` : m.body;
   const sticker = parseSticker(m.sticker);
@@ -164,6 +167,44 @@ const rowHas = (r: ChatRow, id: string) => (r.album ? r.album.some((x) => x.id =
 
 /** How far up you scroll before the button back to the newest message shows. */
 const FAR_UP = 500;
+
+/** Messages from one person this close together read as one: they sit closer, and share one time. */
+const RUN_GAP = 5 * 60 * 1000;
+const oneRun = (a: Message | undefined, b: Message | undefined) =>
+  !!a &&
+  !!b &&
+  a.sender_id === b.sender_id &&
+  !waiting(a) &&
+  !waiting(b) &&
+  toISODate(new Date(sentAt(a))) === toISODate(new Date(sentAt(b))) &&
+  Math.abs(new Date(sentAt(a)).getTime() - new Date(sentAt(b)).getTime()) <= RUN_GAP;
+
+/**
+ * Whether a bubble gets its decorations (the bamboo, roses, stars). Only the first message after a quiet spell
+ * does, and now and then one in between, so the chat stays easy to read. The same message always looks the same.
+ */
+function decorated(m: Message, older: Message | undefined): boolean {
+  if (!older) return true;
+  if (oneRun(older, m)) return false;
+  if (new Date(sentAt(m)).getTime() - new Date(sentAt(older)).getTime() > 30 * 60 * 1000) return true;
+  return hashRank('bubble', m.id) % 4 === 0;
+}
+
+/** One tick for sent, two for seen. */
+function Ticks({ seen }: { seen: boolean }) {
+  const c = useColors();
+  const color = seen ? c.accent : c.muted;
+  return (
+    <View accessible accessibilityLabel={seen ? 'Seen' : 'Sent'} style={{ flexDirection: 'row', width: seen ? 19 : 13 }}>
+      <Glyph name="check" color={color} size={13} />
+      {seen ? (
+        <View style={{ marginLeft: -7 }}>
+          <Glyph name="check" color={color} size={13} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 /** The time the oldest of these messages was written. */
 const oldestWritten = (list: Message[]) => list.reduce((min, m) => (m.created_at < min ? m.created_at : min), list[0]?.created_at ?? '');
@@ -359,42 +400,14 @@ function ExtraTile({ emoji, label, says, hint, wide, onPress }: { emoji: string;
   );
 }
 
-function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin' | 'bell' | 'send'; label: string; danger?: boolean; onPress: () => void }) {
+function MenuRow({ icon, label, danger, onPress }: { icon: 'reply' | 'copy' | 'edit' | 'trash' | 'pin' | 'bell' | 'send' | 'smile' | 'sparkles'; label: string; danger?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10, opacity: pressed ? 0.6 : 1 })}>
       <Glyph name={icon} color={danger ? c.danger : c.ink} />
       <T variant="strong" color={danger ? c.danger : c.ink}>
         {label}
       </T>
-    </Pressable>
-  );
-}
-
-/** One person's pins at the top of the chat. Tapping shows the message, then moves on to that person's next pin. */
-function PinStrip({ title, pins, at, me, tint, onPress }: { title: string; pins: Message[]; at: number; me: string | undefined; tint: string; onPress: () => void }) {
-  const m = pins[at % pins.length];
-  const heading = pins.length > 1 ? `${title} · ${(at % pins.length) + 1}/${pins.length}` : title;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}${pins.length > 1 ? `, ${(at % pins.length) + 1} of ${pins.length}` : ''}: ${snippet(m, me)}`}
-      accessibilityHint={pins.length > 1 ? 'Shows this message. Tap again for the next pin.' : 'Shows this message'}
-      style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, opacity: pressed ? 0.75 : 1 })}>
-      <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: tint }} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Row gap={4}>
-          <Glyph name="pin" color={tint} size={14} />
-          <T variant="fine" numberOfLines={1} color={tint} style={{ fontWeight: '700', flexShrink: 1 }}>
-            {heading}
-          </T>
-        </Row>
-        <T variant="small" numberOfLines={1}>
-          {snippet(m, me)}
-        </T>
-      </View>
-      {m.image_path && showable(m, me) ? <Photo path={m.image_path} label="The pinned photo" style={{ width: 34, height: 34, borderRadius: 6 }} /> : null}
     </Pressable>
   );
 }
@@ -438,7 +451,6 @@ export default function Chat() {
   const [photoQuote, setPhotoQuote] = useState<PhotoQuote | null>(null);
   // Messages either of you pinned, and which of each person's pins shows at the top.
   const [pins, setPins] = useState<Message[]>([]);
-  const [pinAt, setPinAt] = useState({ mine: 0, theirs: 0 });
   const params = useLocalSearchParams<{ photo?: string; day?: string; msg?: string; talk?: string; listen?: string }>();
   const music = useSongs(coupleId, userId);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -448,7 +460,14 @@ export default function Chat() {
   const [pickTime, setPickTime] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number; noSave?: boolean } | null>(null);
   const [stickers, setStickers] = useState(false);
-  const [recording, setRecording] = useState(false);
+  // Recording a voice note: hands-free after a tap, or for as long as you hold the mic.
+  const [recording, setRecording] = useState<'tap' | 'hold' | false>(false);
+  const holding = useRef(false);
+  const recorder = useRef<RecorderHandle>(null);
+  // Reacting with a sticker: the picker is open to answer this message.
+  const [stickerFor, setStickerFor] = useState<Message | null>(null);
+  // The first of your partner's messages you hadn't seen when the chat opened, and how many there were.
+  const [newFrom, setNewFrom] = useState<{ id: string; count: number } | null>(null);
   const [sealed, setSealed] = useState(0);
   const [, setTick] = useState(0);
   // Messages that replies quote but that are older than the ones loaded.
@@ -517,11 +536,12 @@ export default function Chat() {
   const theirAnimal = ctx?.partner.animal;
   const theirName = ctx?.partner.name ?? '';
   const playHug = useCallback(
-    (from: string | null | undefined, mine: boolean) =>
+    (from: string | null | undefined, mine: boolean, kind: Touch = 'hug') =>
       setHugPlay({
+        kind,
         from: from ?? (mine ? myAnimal : theirAnimal),
         to: mine ? theirAnimal : myAnimal,
-        caption: mine ? `You sent ${theirName} a hug` : `${theirName} sent you a hug`,
+        caption: mine ? `You sent ${theirName} a ${kind}` : `${theirName} sent you a ${kind}`,
         key: Date.now(),
       }),
     [myAnimal, theirAnimal, theirName],
@@ -649,6 +669,8 @@ export default function Chat() {
     const whole = loaded.length < NEWEST;
     setMessages((prev) => sortMessages([...loaded, ...(whole ? [] : prev.filter((m) => !fresh.has(m.id) && m.created_at < cutoff))]));
     if (whole) setHasEarlier(false);
+    const unread = loaded.filter((m) => m.sender_id !== userId && !m.read_at && !m.unsent_at);
+    if (unread.length) setNewFrom({ id: unread[unread.length - 1].id, count: unread.length });
     // A message sent with an effect plays it when you first see it.
     const fresh1 = loaded.find((m) => m.sender_id !== userId && !m.read_at && !m.unsent_at && m.effect && !played.current.has(m.id));
     if (fresh1) {
@@ -656,10 +678,11 @@ export default function Chat() {
       setTimeout(() => playEffect(fresh1.effect), 400);
     }
     // So does a hug, and an emoji sent on its own that you haven't seen yet bursts up the screen.
-    const hug = loaded.find((m) => m.sender_id !== userId && !m.read_at && !m.unsent_at && hugFrom(m.sticker) && !played.current.has(m.id));
+    const hug = loaded.find((m) => m.sender_id !== userId && !m.read_at && !m.unsent_at && touchOf(m.sticker) && !played.current.has(m.id));
     if (hug) {
       played.current.add(hug.id);
-      setTimeout(() => playHug(hugFrom(hug.sticker), false), 500);
+      const t = touchOf(hug.sticker)!;
+      setTimeout(() => playHug(t.from, false, t.kind), 500);
     }
     const newest = loaded[0];
     const burst = newest && newest.sender_id !== userId && !newest.read_at && !newest.unsent_at && !newest.secret && !played.current.has(newest.id) ? burstFor(newest.body) : null;
@@ -688,6 +711,7 @@ export default function Chat() {
       return () => {
         focused.current = false;
         setChatOpen(false);
+        setNewFrom(null);
         clearInterval(t);
         pauseVoice();
       };
@@ -715,9 +739,10 @@ export default function Chat() {
           played.current.add(m.id);
           playEffect(m.effect);
         }
-        if (focused.current && m.sender_id !== userId && hugFrom(m.sticker) && !played.current.has(m.id)) {
+        const touch = touchOf(m.sticker);
+        if (focused.current && m.sender_id !== userId && touch && !played.current.has(m.id)) {
           played.current.add(m.id);
-          playHugLive.current(hugFrom(m.sticker), false);
+          playHugLive.current(touch.from, false, touch.kind);
         }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `couple_id=eq.${coupleId}` }, (payload) => {
@@ -830,8 +855,8 @@ export default function Chat() {
   }, [messages, songsLoaded, songsByKey, reloadSongs]);
 
   const listExtra = useMemo(
-    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours, newHearts }),
-    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours, newHearts],
+    () => ({ reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, songs: music.byKey, ours: music.ours, newHearts, newFrom }),
+    [reactions, playingId, loadingId, failedId, farQuotes, flashId, reminders, music.byKey, music.ours, newHearts, newFrom],
   );
   const photos = useMemo<ViewerPhoto[]>(() => messages.filter((m) => m.image_path && !m.unsent_at && showable(m, userId)).map(viewerPhoto), [messages, userId]);
 
@@ -1042,29 +1067,62 @@ export default function Chat() {
 
   async function sendSticker(sticker: string) {
     setStickers(false);
+    const answering = stickerFor;
+    setStickerFor(null);
     setError('');
-    const { data, error: err } = await supabase.from('messages').insert({ couple_id: couple.id, sticker, ...answers() }).select().single();
+    const { data, error: err } = await supabase.from('messages').insert({ couple_id: couple.id, sticker, ...(answering ? { reply_to: answering.id } : answers()) }).select().single();
     if (err) return setError(friendlyError(err));
-    clearAnswer();
+    if (!answering) clearAnswer();
     setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
     toNewest();
   }
 
-  /** Tapping their animal sends a hug: yours runs over and hugs theirs, on both phones. */
-  async function sendHug() {
+  /** A hug or a kiss: your animal runs over to theirs, on both phones. Tapping their animal sends a hug. */
+  async function sendTouch(kind: Touch) {
+    setStickers(false);
     if (now() - hugAt.current < 2500) return;
     hugAt.current = now();
     setError('');
-    playHug(profile.animal, true);
+    playHug(profile.animal, true, kind);
     const { data, error: err } = await supabase
       .from('messages')
-      .insert({ couple_id: couple.id, sticker: `hug:${profile.animal ?? 'love-bird'}` })
+      .insert({ couple_id: couple.id, sticker: `${kind}:${profile.animal ?? 'love-bird'}` })
       .select()
       .single();
     if (err) return setError(friendlyError(err));
     played.current.add(data.id);
     setMessages((prev) => sortMessages(prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
     toNewest();
+  }
+
+  const sendHug = () => sendTouch('hug');
+
+  /** The same tap as on Home: a gentle notification, with hearts on both screens. */
+  async function sendThinking() {
+    setStickers(false);
+    setError('');
+    const { error: err } = await supabase.rpc('send_nudge');
+    if (err) return setError(friendlyError(err));
+    room.sendHearts();
+    showNote(`${partner.name} knows you’re thinking of them 💭`);
+  }
+
+  /** Moves one of your pins up or down in your own list. */
+  async function movePin(m: Message, by: -1 | 1) {
+    if (!userId) return;
+    const at = myPins.findIndex((x) => x.id === m.id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= myPins.length) return;
+    const list = [...myPins];
+    [list[at], list[to]] = [list[to], list[at]];
+    const before = pins;
+    const moved = new Map(inOrder(list, userId).map((x) => [x.id, x] as const));
+    setPins((prev) => prev.map((x) => moved.get(x.id) ?? x));
+    const { error: err } = await supabase.rpc('order_pins', { p_ids: list.map((x) => x.id) });
+    if (err) {
+      setPins(before);
+      setError(friendlyError(err));
+    }
   }
 
   /** Scratching off a secret: it shows for good, and your partner sees you've opened it. */
@@ -1107,8 +1165,35 @@ export default function Chat() {
     else await addPhotos();
   }
 
+  /** Holding the mic records straight away. The first time, the phone asks for the microphone, so you hold it again after. */
+  async function holdVoice() {
+    setError('');
+    holding.current = true;
+    const has = await getRecordingPermissionsAsync().catch(() => null);
+    if (!has?.granted) {
+      holding.current = false;
+      const perm = await whileAway(() => requestRecordingPermissionsAsync()).catch(() => null);
+      if (perm?.granted) showNote('Ready. Hold the mic again and talk.');
+      else setError('Allow the microphone to record a voice note.');
+      return;
+    }
+    if (!holding.current) return;
+    voice.pause();
+    room.stopTyping();
+    setRecording('hold');
+  }
+
+  function endHold(cancelled: boolean) {
+    holding.current = false;
+    if (!recorder.current) setRecording(false);
+    else if (cancelled) recorder.current.cancel();
+    else recorder.current.send();
+  }
+
   async function startVoice() {
     setError('');
+    // A voice note you held the mic for and that didn't send: this tries it again.
+    if (recording === 'hold') return recorder.current?.send();
     const perm = await whileAway(() => requestRecordingPermissionsAsync()).catch(() => null);
     if (!perm?.granted) {
       return setError(
@@ -1119,7 +1204,7 @@ export default function Chat() {
     }
     voice.pause();
     room.stopTyping();
-    setRecording(true);
+    setRecording('tap');
   }
 
   async function sendVoice(uri: string, ms: number): Promise<boolean> {
@@ -1191,6 +1276,7 @@ export default function Chat() {
       if (out.state === 'failed') deliver(out);
       return;
     }
+    const touch = touchOf(m.sticker);
     const at = now();
     const last = lastTap.current;
     if (last.id === m.id && at - last.at < 300) {
@@ -1213,9 +1299,9 @@ export default function Chat() {
       : isEffect(m.effect) && !m.unsent_at
         ? // One tap on a message sent with an effect plays it again.
           setTimeout(() => playEffect(m.effect), 300)
-        : hugFrom(m.sticker) && !m.unsent_at
-          ? // And one tap on a hug hugs again.
-            setTimeout(() => playHug(hugFrom(m.sticker), m.sender_id === userId), 300)
+        : touch && !m.unsent_at
+          ? // And one tap on a hug or a kiss plays it again.
+            setTimeout(() => playHug(touch.from, m.sender_id === userId, touch.kind), 300)
           : null;
     lastTap.current = { id: m.id, at, timer };
   }
@@ -1301,20 +1387,11 @@ export default function Chat() {
       const rest = prev.filter((x) => x.id !== m.id);
       return next.pinned_at ? [next, ...rest] : rest;
     });
-    setPinAt((prev) => ({ ...prev, mine: 0 }));
     const { error: err } = await supabase.rpc('pin_message', { p_id: m.id, p_pin: on });
     if (err) {
       setError(friendlyError(err));
       load();
     }
-  }
-
-  /** Tapping someone's pins shows the message, then moves to their next pin. */
-  function openPin(whose: 'mine' | 'theirs', list: Message[]) {
-    const p = list[pinAt[whose] % list.length];
-    if (!p) return;
-    setPinAt((prev) => ({ ...prev, [whose]: (prev[whose] + 1) % list.length }));
-    reveal(p);
   }
 
   /** Scrolls to a message, loading earlier ones first if it's further up than what's loaded. */
@@ -1423,7 +1500,7 @@ export default function Chat() {
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.page, ...(beside && { paddingRight: SIDE_WIDTH }) }}>
       <ThemeBackdrop />
-      <Row style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: c.line }}>
+      <Row gap={space.sm} style={{ paddingHorizontal: space.lg, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: c.line }}>
         {/* Their animal sends a hug; their name opens their card. */}
         <Pressable
           onPress={sendHug}
@@ -1432,7 +1509,7 @@ export default function Chat() {
           accessibilityHint="Your animal runs over and hugs theirs, on both phones"
           hitSlop={6}
           style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.9 : 1 }] })}>
-          <Avatar name={partner.name} partner size={40} />
+          <Avatar name={partner.name} partner size={36} />
           {room.partnerOnline && (
             <View style={{ position: 'absolute', right: 1, bottom: 1, width: 12, height: 12, borderRadius: 6, backgroundColor: '#2BB673', borderWidth: 2, borderColor: c.page }} />
           )}
@@ -1449,10 +1526,19 @@ export default function Chat() {
           accessibilityRole="button"
           accessibilityLabel={`Open ${partner.name}'s profile`}
           style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, opacity: pressed ? 0.75 : 1 })}>
-          <View style={{ flex: 1 }}>
-            <T variant="strong" style={{ fontSize: 18 }}>
-              {partner.name}
-            </T>
+          <View style={{ flex: 1, paddingLeft: 4 }}>
+            <Row gap={6}>
+              <T variant="strong" numberOfLines={1} style={{ fontSize: 17, flexShrink: 1 }}>
+                {partner.name}
+              </T>
+              {unseen > 0 ? (
+                <View style={{ backgroundColor: c.accent, borderRadius: 9, paddingHorizontal: 7, height: 18, justifyContent: 'center' }}>
+                  <T variant="fine" color={c.onAccent} style={{ fontWeight: '800', lineHeight: 15 }}>
+                    {unseen} new
+                  </T>
+                </View>
+              ) : null}
+            </Row>
             <T variant="fine" color={room.partnerTyping || room.partnerOnline ? c.accent : undefined}>
               {status}
             </T>
@@ -1488,12 +1574,17 @@ export default function Chat() {
         </Pressable>
       )}
       <ChatIou />
-      {!beside && (myPins.length > 0 || theirPins.length > 0) && (
-        <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line, backgroundColor: c.surface }}>
-          {myPins.length > 0 && <PinStrip title="Your pins" pins={myPins} at={pinAt.mine} me={userId} tint={c.accent} onPress={() => openPin('mine', myPins)} />}
-          {myPins.length > 0 && theirPins.length > 0 && <View style={{ width: 1, backgroundColor: c.line }} />}
-          {theirPins.length > 0 && <PinStrip title={`${partner.name}'s pins`} pins={theirPins} at={pinAt.theirs} me={userId} tint={c.muted} onPress={() => openPin('theirs', theirPins)} />}
-        </View>
+      {!beside && (
+        <PinBoard
+          mine={myPins}
+          theirs={theirPins}
+          partnerName={partner.name}
+          say={say}
+          photoOf={(m) => (m.image_path && showable(m, userId) ? m.image_path : null)}
+          onShow={reveal}
+          onMove={movePin}
+          onUnpin={(m) => pin(m, false)}
+        />
       )}
       {lookBack && (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginTop: space.sm, borderRadius: radius.md, backgroundColor: c.accentSoft }}>
@@ -1538,7 +1629,7 @@ export default function Chat() {
               listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
               setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: !reduced, viewPosition: 0.5 }), 120);
             }}
-            contentContainerStyle={{ paddingVertical: space.lg, paddingHorizontal: gutter, gap: 6 }}
+            contentContainerStyle={{ paddingVertical: space.lg, paddingHorizontal: gutter }}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={100}
             onScroll={(e) => {
@@ -1596,7 +1687,7 @@ export default function Chat() {
               const mine = m.sender_id === userId;
               const unsent = !!m.unsent_at;
               const hidden = covered(m, userId);
-              const hug = unsent ? null : hugFrom(m.sticker);
+              const hug = unsent ? null : touchOf(m.sticker);
               const isSticker = !!m.sticker && !unsent && !hug;
               // A talk deck card draws its own card instead of a bubble.
               const talk = !unsent && isTalkLevel(m.talk_card) ? m.talk_card : null;
@@ -1724,7 +1815,14 @@ export default function Chat() {
                       <StickerArt sticker={m.sticker!} />
                     </View>
                   )}
-                  {hug ? <HugBadge from={hug} to={mine ? partner.animal : profile.animal} label={mine ? `You hugged ${partner.name}` : `${partner.name} hugged you`} /> : null}
+                  {hug ? (
+                    <HugBadge
+                      kind={hug.kind}
+                      from={hug.from}
+                      to={mine ? partner.animal : profile.animal}
+                      label={hug.kind === 'kiss' ? (mine ? `You kissed ${partner.name}` : `${partner.name} kissed you`) : mine ? `You hugged ${partner.name}` : `${partner.name} hugged you`}
+                    />
+                  ) : null}
                   {m.audio_path ? <VoiceNote voice={voice} id={m.id} path={m.audio_path} ms={m.audio_ms} ink={textColor} fine={fineColor} /> : null}
                   {talk ? (
                     <TalkCardBubble level={talk} text={m.body ?? ''} answerHint={!mine && !messages.some((x) => x.reply_to === m.id)} />
@@ -1743,7 +1841,7 @@ export default function Chat() {
                     <LinkedText
                       text={shownCaption}
                       color={textColor}
-                      style={[{ paddingHorizontal: 14, paddingVertical: 10, maxWidth: album ? ALBUM_WIDTH : undefined }, tone ? toneText(tone) : null]}
+                      style={[{ paddingHorizontal: 13, paddingVertical: 8, maxWidth: album ? ALBUM_WIDTH : undefined }, tone ? toneText(tone) : null]}
                     />
                   ) : null}
                   {link ? <LinkPreview url={link} ink={textColor} fine={fineColor} /> : null}
@@ -1763,6 +1861,11 @@ export default function Chat() {
                 </>
               );
               const older = rows[index + 1]?.m;
+              // Several messages in a row from one person sit close together, with the time under the last one.
+              const startsRun = !oneRun(older, m);
+              const endsRun = !oneRun(rows[index - 1]?.m, m);
+              const fancy = decorated(m, older);
+              const firstNew = !!newFrom && rowHas(row, newFrom.id);
               const day = toISODate(new Date(sentAt(m)));
               const newDay = !older || toISODate(new Date(sentAt(older))) !== day;
               // Hearts and reactions on any photo of an album show together under it.
@@ -1806,7 +1909,7 @@ export default function Chat() {
                         }
                   }>
                   {look ? (
-                    <LoveBubble look={look} mine={mine}>
+                    <LoveBubble look={look} mine={mine} plain={!fancy}>
                       <View style={{ padding: m.image_path || m.spicy ? 3 : 0 }}>{shown}</View>
                     </LoveBubble>
                   ) : (
@@ -1829,7 +1932,16 @@ export default function Chat() {
                 <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', margin: -3, padding: 3, borderRadius: radius.lg + 3, backgroundColor: c.surface }}>{bubble}</View>
               );
               return (
-                <View style={{ gap: 2 }}>
+                <View style={{ gap: 2, marginTop: startsRun ? 10 : look ? 0 : 3 }}>
+                  {firstNew && (
+                    <Row gap={space.sm} style={{ marginVertical: space.sm }}>
+                      <View style={{ flex: 1, height: 1, backgroundColor: c.accent, opacity: 0.5 }} />
+                      <T variant="fine" accent style={{ fontWeight: '800' }}>
+                        {newFrom.count === 1 ? 'New love note' : `${newFrom.count} new love notes`}
+                      </T>
+                      <View style={{ flex: 1, height: 1, backgroundColor: c.accent, opacity: 0.5 }} />
+                    </Row>
+                  )}
                   {newDay && (
                     <T variant="eyebrow" muted style={{ textAlign: 'center', marginVertical: space.sm }}>
                       {dayLabel(day)}
@@ -1881,14 +1993,13 @@ export default function Chat() {
                         {(() => {
                           // A single photo already shows its time inside the bubble, so only the rest goes here.
                           const notes = [
-                            pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : single ? null : clock,
+                            pending ? `🕒 Sends ${whenLabel(m.deliver_at!)}` : single || !endsRun ? null : clock,
                             members.some((x) => x.edited_at) && !unsent ? 'edited' : null,
                             pinNote(members),
                             isEffect(m.effect) && !unsent ? effectEmoji(m.effect) : null,
                             m.spicy && mine && !unsent ? spicyStatus(m, partner.name) : null,
                             m.secret && !m.spicy && mine && !unsent ? (m.revealed_at ? '🙈 Scratched' : '🙈 Not scratched yet') : null,
                             members.some((x) => reminders.has(x.id)) ? '🔔' : null,
-                            mine && !pending && !out && m.id === lastMineId ? (m.read_at ? 'Seen' : 'Sent') : null,
                             out?.state === 'sending' ? 'Sending…' : null,
                           ].filter(Boolean);
                           if (out?.state === 'failed') {
@@ -1905,10 +2016,12 @@ export default function Chat() {
                               </Pressable>
                             );
                           }
-                          return notes.length ? (
-                            <T variant="fine" style={{ marginHorizontal: 6, marginTop: 2 }}>
-                              {notes.join(' · ')}
-                            </T>
+                          const ticks = mine && !unsent && !pending && !out && (endsRun || m.id === lastMineId);
+                          return notes.length || ticks ? (
+                            <Row gap={4} style={{ marginHorizontal: look ? bubbleGutter(look) : 6, marginTop: look ? 0 : 2 }}>
+                              {notes.length ? <T variant="fine">{notes.join(' · ')}</T> : null}
+                              {ticks ? <Ticks seen={members.every((x) => !!x.read_at)} /> : null}
+                            </Row>
                           ) : null;
                         })()}
                       </View>
@@ -2013,7 +2126,7 @@ export default function Chat() {
             </IconButton>
           </Row>
         )}
-        {recording ? (
+        {recording === 'tap' ? (
           <VoiceRecorder
             onSend={sendVoice}
             onClose={(note) => {
@@ -2120,6 +2233,23 @@ export default function Chat() {
               onPhoto={addPhotos}
               onCamera={addCameraPhoto}
               onVoice={startVoice}
+              onHoldVoice={holdVoice}
+              onHoldVoiceEnd={endHold}
+              held={
+                recording === 'hold'
+                  ? (slide) => (
+                      <VoiceRecorder
+                        ref={recorder}
+                        slide={slide}
+                        onSend={sendVoice}
+                        onClose={(problem) => {
+                          setRecording(false);
+                          if (problem) showNote(problem);
+                        }}
+                      />
+                    )
+                  : null
+              }
               onTyping={room.typing}
               onEffects={() => setEffectsOpen(true)}
             />
@@ -2187,7 +2317,7 @@ export default function Chat() {
           </>
         ) : menu ? (
           <>
-            <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 2 }}>
               {REACTIONS.map((e) => (
                 <Pressable
                   key={e}
@@ -2196,9 +2326,8 @@ export default function Chat() {
                   accessibilityLabel={`React ${e}`}
                   accessibilityState={{ selected: myReaction === e }}
                   style={({ pressed }) => ({
-                    flex: 1,
-                    maxWidth: 44,
-                    height: 40,
+                    width: '20%',
+                    height: 42,
                     borderRadius: 20,
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -2208,9 +2337,30 @@ export default function Chat() {
                   <T style={{ fontSize: 24, lineHeight: 30 }}>{e}</T>
                 </Pressable>
               ))}
-            </Row>
+            </View>
             <View>
               <MenuRow icon="reply" label="Reply" onPress={() => startReply(menu)} />
+              {!waiting(menu) ? (
+                <MenuRow
+                  icon="smile"
+                  label="React with a sticker"
+                  onPress={() => {
+                    setStickerFor(menu);
+                    setMenu(null);
+                    setStickers(true);
+                  }}
+                />
+              ) : null}
+              {!waiting(menu) && !menu.spicy && !menu.secret && (menu.body || menu.image_path) ? (
+                <MenuRow
+                  icon="sparkles"
+                  label="Keep as a memory"
+                  onPress={() => {
+                    setMenu(null);
+                    router.push({ pathname: '/new-memory', params: { chat: menu.id } });
+                  }}
+                />
+              ) : null}
               {!waiting(menu) ? <MenuRow icon="pin" label={pinnedAt(menu, userId) ? 'Unpin' : 'Pin to the top'} onPress={() => pin(menu, !pinnedAt(menu, userId))} /> : null}
               {!waiting(menu) ? (
                 <MenuRow
@@ -2337,7 +2487,19 @@ export default function Chat() {
         {remindFor && reminders.has(remindFor.id) ? <Button title="Cancel the reminder" variant="outline" onPress={() => cancelRemind(remindFor)} /> : null}
       </Sheet>
 
-      <StickerPicker open={stickers} onClose={() => setStickers(false)} onPick={sendSticker} animal={profile.animal} />
+      <StickerPicker
+        open={stickers}
+        onClose={() => {
+          setStickers(false);
+          setStickerFor(null);
+        }}
+        onPick={sendSticker}
+        onHug={sendHug}
+        onKiss={() => sendTouch('kiss')}
+        onThinking={sendThinking}
+        animal={profile.animal}
+        replyingTo={stickerFor ? say(stickerFor) : null}
+      />
       <StickerPlacer
         open={placing && !!spicy && spicy.cover !== 'steam' && drafts.length > 0}
         photos={drafts}

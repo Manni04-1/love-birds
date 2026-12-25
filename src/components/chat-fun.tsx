@@ -5,6 +5,7 @@ import { CritterArt, hasArt } from '@/components/animal-art';
 import { HeartShape, useReducedMotion } from '@/components/hero';
 import { T } from '@/components/ui';
 import { animalEmoji } from '@/content/animals';
+import type { Touch } from '@/content/stickers';
 import { alpha, mix, radius, useColors } from '@/lib/theme';
 
 /** Runs once when a message first shows, if it's new: 0 → 1. Shows straight away when it isn't, or the phone asks for less motion. */
@@ -229,8 +230,8 @@ export function Scratch({ label, onReveal, children, look = 'foil' }: { label: s
 /* Hugs ------------------------------------------------------------------------ */
 
 /** An animal as big art: the drawn panda and kangaroo, or the animal's emoji. */
-function AnimalArt({ animal, size }: { animal: string | null | undefined; size: number }) {
-  if (hasArt(animal)) return <CritterArt animal={animal} size={size * 1.2} fallback="🦜" />;
+function AnimalArt({ animal, size, flip }: { animal: string | null | undefined; size: number; flip?: boolean }) {
+  if (hasArt(animal)) return <CritterArt animal={animal} size={size * 1.2} fallback="🦜" flip={flip} />;
   return (
     <T style={{ fontSize: size * 0.78, lineHeight: size, textAlign: 'center' }} allowFontScaling={false}>
       {animalEmoji(animal) ?? '🦜'}
@@ -239,9 +240,8 @@ function AnimalArt({ animal, size }: { animal: string | null | undefined; size: 
 }
 
 /** A hug in the chat: your two animals leaning in with a heart between them. */
-export function HugBadge({ from, to, label }: { from: string | null | undefined; to: string | null | undefined; label: string }) {
+export function HugBadge({ from, to, label, kind = 'hug' }: { from: string | null | undefined; to: string | null | undefined; label: string; kind?: Touch }) {
   const c = useColors();
-  const animal = { fontSize: 38, lineHeight: 48 };
   return (
     <View accessible accessibilityLabel={label} style={{ alignItems: 'center', paddingHorizontal: 6, paddingTop: 4, paddingBottom: 4 }}>
       <View
@@ -256,26 +256,32 @@ export function HugBadge({ from, to, label }: { from: string | null | undefined;
           borderWidth: 3,
           borderColor: c.surface,
         }}>
-        <T style={[animal, { marginRight: -8, transform: [{ rotate: '14deg' }] }]} allowFontScaling={false}>
-          {animalEmoji(from) ?? '🦜'}
-        </T>
-        <View style={{ marginBottom: 28, zIndex: 1 }}>
-          <HeartShape size={16} color={c.accent} />
+        <View style={{ marginRight: -10, transform: [{ rotate: '10deg' }] }}>
+          <AnimalArt animal={from} size={52} />
         </View>
-        <T style={[animal, { marginLeft: -8, transform: [{ rotate: '-14deg' }] }]} allowFontScaling={false}>
-          {animalEmoji(to) ?? '🦜'}
-        </T>
+        <View style={{ marginBottom: 40, zIndex: 1 }}>
+          {kind === 'kiss' ? (
+            <T style={{ fontSize: 20, lineHeight: 26 }} allowFontScaling={false}>
+              💋
+            </T>
+          ) : (
+            <HeartShape size={18} color={c.accent} />
+          )}
+        </View>
+        <View style={{ marginLeft: -10, transform: [{ rotate: '-10deg' }] }}>
+          <AnimalArt animal={to} size={52} flip />
+        </View>
       </View>
       <View style={{ marginTop: -10, paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: c.accent, transform: [{ rotate: '-3deg' }] }}>
         <T variant="fine" color={c.onAccent} style={{ fontWeight: '800' }} allowFontScaling={false}>
-          {label} 🤗
+          {label} {kind === 'kiss' ? '💋' : '🤗'}
         </T>
       </View>
     </View>
   );
 }
 
-export type HugPlay = { from: string | null | undefined; to: string | null | undefined; caption: string; key: number };
+export type HugPlay = { from: string | null | undefined; to: string | null | undefined; caption: string; key: number; kind?: Touch };
 
 const HEARTS = [
   { x: -46, rise: 150, size: 18, delay: 0 },
@@ -342,7 +348,7 @@ export function HugScene({ play }: { play: HugPlay | null }) {
         justifyContent: 'center',
         transform: [{ translateX: run(side) }, { translateY: hop }, { rotate: lean(side) }, { scale: squeeze }],
       }}>
-      <AnimalArt animal={who} size={S} />
+      <AnimalArt animal={who} size={S} flip={side === 1} />
     </Animated.View>
   );
 
@@ -355,7 +361,13 @@ export function HugScene({ play }: { play: HugPlay | null }) {
       {animal(play.from, -1)}
       {animal(play.to, 1)}
       <Animated.View style={{ position: 'absolute', left: width / 2 - 22, top: cy - S / 2 - 30, transform: [{ scale: pop }] }}>
-        <HeartShape size={44} color={c.accent} />
+        {play.kind === 'kiss' ? (
+          <T style={{ fontSize: 44, lineHeight: 54 }} allowFontScaling={false}>
+            💋
+          </T>
+        ) : (
+          <HeartShape size={44} color={c.accent} />
+        )}
       </Animated.View>
       {!reduced &&
         HEARTS.map((h, i) => {
@@ -373,14 +385,20 @@ export function HugScene({ play }: { play: HugPlay | null }) {
                   { scale: t.interpolate({ inputRange: [0, start, start + 0.08, 1], outputRange: [0.3, 0.3, 1.1, 0.9], extrapolate: clamp }) },
                 ],
               }}>
-              <HeartShape size={h.size} color={i % 2 ? c.accent : c.accent2} />
+              {play.kind === 'kiss' && i % 2 === 0 ? (
+                <T style={{ fontSize: h.size, lineHeight: h.size * 1.3 }} allowFontScaling={false}>
+                  💋
+                </T>
+              ) : (
+                <HeartShape size={h.size} color={i % 2 ? c.accent : c.accent2} />
+              )}
             </Animated.View>
           );
         })}
       <Animated.View style={{ position: 'absolute', left: 24, right: 24, top: cy + S / 2 + 18, alignItems: 'center', opacity: words }}>
         <View style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: c.accent }}>
           <T variant="strong" color={c.onAccent}>
-            {play.caption} 🤗
+            {play.caption} {play.kind === 'kiss' ? '💋' : '🤗'}
           </T>
         </View>
       </Animated.View>

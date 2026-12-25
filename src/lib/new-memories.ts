@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
+import { showMoment } from './moments';
 import { supabase } from './supabase';
 
 // How many memories your partner has added since you last opened Memories. Kept per device.
@@ -12,6 +13,7 @@ const listeners = new Set<() => void>();
 
 function set(n: number) {
   if (n === count) return;
+  if (n > count) showMoment({ kind: 'memory', text: n === 1 ? 'There’s a new memory to see!' : `${n} new memories to see!`, to: '/memories' });
   count = n;
   listeners.forEach((cb) => cb());
 }

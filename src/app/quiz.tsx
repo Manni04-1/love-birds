@@ -7,6 +7,7 @@ import { BackHeader, LevelPicker, Option, Panel, Pill } from '@/components/game-
 import { Button, ErrorText, Glyph, Row, T } from '@/components/ui';
 import { levelInfo, QUIZ, unlockedLevels, type Level, type QuizQuestion } from '@/content/games';
 import { quizStats, saveGameAnswer, sharedHeat, useGameAnswers } from '@/lib/games';
+import { useWinMoment } from '@/lib/moments';
 import { useCouple } from '@/lib/session';
 import { friendlyError } from '@/lib/supabase';
 import { space, useColors } from '@/lib/theme';
@@ -35,6 +36,8 @@ export default function Quiz() {
   const [guess, setGuess] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const played = currentKey ? answers.get(currentKey) : undefined;
+  useWinMoment(currentKey, played?.my_guess != null && played.my_guess === played.partner_choice, 'You got it right! A point for you.');
 
   if (!ctx) return null;
   const { profile, partner, couple } = ctx;
