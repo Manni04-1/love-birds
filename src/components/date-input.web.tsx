@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useColorScheme } from 'react-native';
+
 
 import type { DateInputProps } from '@/components/date-input';
+import { useColorScheme } from '@/lib/scheme';
 import { useColors } from '@/lib/theme';
 
 /** The browser's own date or time box: type it, or click the little calendar. */

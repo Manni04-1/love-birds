@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Animated, useColorScheme, View } from 'react-native';
+import { Animated, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { usePulse, useReducedMotion } from '@/components/hero';
 import { onComputer } from '@/lib/device';
+import { useColorScheme } from '@/lib/scheme';
 import { radius, useThemeName, type ThemeName } from '@/lib/theme';
 
 type FlowerKind = 'rose' | 'daisy' | 'sunflower' | 'hibiscus' | 'gear' | 'star';

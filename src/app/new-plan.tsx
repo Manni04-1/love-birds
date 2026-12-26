@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Switch, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { GlassSwitch } from '@/components/glass-switch';
 import { IconPicker, PlanIconView } from '@/components/plan-icon';
 import { Button, Chip, DateField, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
 import { addDays, daysBetween, parseISODate, toISODate, today } from '@/lib/dates';
-import { switchKnob } from '@/lib/device';
 import { autoIcon, followsName, iconFor, type PlanIcon } from '@/lib/plan-icons';
 import { isRepeat, longestSpan, REPEATS, span, type Repeat } from '@/lib/plans';
 import { useCouple } from '@/lib/session';
@@ -224,7 +224,7 @@ export default function NewPlan() {
                   {remindNote}
                 </T>
               </View>
-              <Switch value={remind} onValueChange={setRemind} trackColor={{ true: c.accent, false: c.line }} {...switchKnob(c.surface)} />
+              <GlassSwitch value={remind} onValueChange={setRemind} accessibilityLabel="Remind us" />
             </Row>
             <ErrorText>{error}</ErrorText>
             <Row>

@@ -1,15 +1,15 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { BackHeader } from '@/components/game-ui';
+import { GlassSwitch } from '@/components/glass-switch';
 import { Photo } from '@/components/photo';
 import { Button, Chip, DateField, ErrorText, Field, Glyph, Row, Sheet, T } from '@/components/ui';
 import { STORY_IDEAS } from '@/content/story';
 import { addDays, daysBetween, longDate, parseISODate, today } from '@/lib/dates';
-import { switchKnob } from '@/lib/device';
 import { useCouple } from '@/lib/session';
 import { specialDays } from '@/lib/special-days';
 import { useMilestones } from '@/lib/story';
@@ -253,11 +253,9 @@ export default function OurStory() {
               <T variant="small" style={{ flex: 1 }}>
                 Remember it every year
               </T>
-              <Switch
+              <GlassSwitch
                 value={draft.yearly}
                 onValueChange={(v) => setDraft({ ...draft, yearly: v })}
-                trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface} {...switchKnob(c.surface)}
                 accessibilityLabel="Remember it every year"
               />
             </Row>

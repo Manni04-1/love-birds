@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform } from 'react-native';
+
+import { useColorScheme } from './scheme';
 
 const rose = {
   page: '#FFF6F8',
@@ -339,10 +341,24 @@ export function mix(a: string, b: string, t: number): string {
   return `#${out.join('')}`;
 }
 
-/** The one soft shadow every card has. On dark themes the lighter surface does that work, so it's only a hint. */
-export function cardShadow(c: Colors): string {
-  return `0px 2px 10px ${alpha(mix(c.ink, '#000000', 0.5), 0.07)}`;
+/** Whether these are a theme's dark colours. */
+export function isDark(c: Colors): boolean {
+  const [r, g, b] = rgb(c.page);
+  return r + g + b < 384;
 }
+
+/**
+ * The one soft shadow every card has, with light caught along its top edge like a pane of glass.
+ * On dark themes the lighter surface does the shadow's work, so there the lit edge is what shows.
+ */
+export function cardShadow(c: Colors): string {
+  return isDark(c)
+    ? `0px 6px 18px rgba(0,0,0,0.28), inset 0px 1px 0px ${alpha(mix(c.accent2, '#FFFFFF', 0.6), 0.2)}`
+    : `0px 4px 16px ${alpha(mix(c.ink, '#000000', 0.5), 0.08)}, inset 0px 1.5px 0px #FFFFFF`;
+}
+
+/** Light along the top of anything filled with a strong colour (buttons, the day's question). */
+export const LIT_EDGE = 'inset 0px 1px 0px rgba(255,255,255,0.35), inset 0px -8px 14px rgba(255,255,255,0.08)';
 
 /* Fonts ------------------------------------------------------------------ */
 

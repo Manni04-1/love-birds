@@ -5,7 +5,7 @@ import { randomUUID } from 'expo-crypto';
 import { Image } from 'expo-image';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, FlatList, PanResponder, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, PanResponder, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -48,6 +48,7 @@ import { cancelMessageReminder, messageReminders, remindAboutMessage, setChatOpe
 import { MAX_PHOTOS, pickPhotos, photosFromFiles, takeDraftPhoto, uploadPhoto, type DraftPhoto } from '@/lib/photos';
 import { inOrder, pinnedAt, pinsOf, withPin } from '@/lib/pins';
 import { REACTIONS, useRoom } from '@/lib/room';
+import { useColorScheme } from '@/lib/scheme';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { alpha, radius, space, tabBarInset, useColors } from '@/lib/theme';

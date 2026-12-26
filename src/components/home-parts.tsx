@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useContext, useState, type ReactNode } from 'react';
-import { Animated, Pressable, Switch, View } from 'react-native';
+import { Animated, Pressable, View } from 'react-native';
 
 import { AnimalPortrait } from '@/components/animal-art';
 import { HeartBurst } from '@/components/daily';
 import { Envelope } from '@/components/envelope';
+import { GlassSwitch } from '@/components/glass-switch';
 import { HeartShape, usePulse, useReducedMotion } from '@/components/hero';
 import type { HomeSafeState } from '@/components/home-safe';
 import { Photo } from '@/components/photo';
@@ -13,7 +14,6 @@ import { Button, Card, Glyph, HoldContext, Row, Sheet, T, type GlyphName } from 
 import { moodTint, QUICK_MOODS } from '@/content/moods';
 import { heartbeat, type Mood } from '@/lib/daily';
 import { parseISODate, shortDate, timeLabel, toISODate, today } from '@/lib/dates';
-import { switchKnob } from '@/lib/device';
 import { ago, canDismiss, inDays, SECTIONS, type HomeLayout, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
 import { iconFor } from '@/lib/plan-icons';
 import { dayOf, isRepeat, rangeLabel, repeatLabel, type Occurrence } from '@/lib/plans';
@@ -626,7 +626,7 @@ export function ArrangeSheet({
                 style={{ padding: 6, opacity: i === layout.order.length - 1 ? 0.25 : 1 }}>
                 <Glyph name="down" color={c.ink} size={20} />
               </Pressable>
-              <Switch value={shown} onValueChange={() => onToggle(key)} trackColor={{ true: c.accent, false: c.line }} thumbColor="#FFFFFF" {...switchKnob('#FFFFFF')} accessibilityLabel={`Show ${s.label}`} />
+              <GlassSwitch value={shown} onValueChange={() => onToggle(key)} accessibilityLabel={`Show ${s.label}`} />
             </Row>
           );
         })}

@@ -1,19 +1,21 @@
 import { SymbolView, type AndroidSymbol } from 'expo-symbols';
 import { router, usePathname } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { AnimalPortrait } from '@/components/animal-art';
 import { PinSetup, useAppLock } from '@/components/app-lock';
 import { HeartShape } from '@/components/hero';
 import { LoveBirdsMark } from '@/components/mark';
 import { PartnerCard } from '@/components/partner-card';
+import { SkySwitch } from '@/components/sky-switch';
 import { T } from '@/components/ui';
 import { Alert } from '@/lib/alert';
 import { foldMenu, FULL_MENU, menuWidth, NARROW, useMenuFolded } from '@/lib/desk';
 import { go } from '@/lib/go';
 import { useNewMemories } from '@/lib/new-memories';
 import { popUp } from '@/lib/pop-ups';
+import { useColorScheme } from '@/lib/scheme';
 import { useCouple } from '@/lib/session';
 import { radius, space, useColors } from '@/lib/theme';
 import { useUnreadCount } from '@/lib/unread';
@@ -263,6 +265,9 @@ export function Shell({ children }: { children: ReactNode }) {
           ))}
           <View style={{ flex: 1 }} />
           {settings.on && <SideItem small={small} icon="lock" label="Lock app" onPress={lockNow} />}
+          <View style={{ alignItems: small ? 'center' : 'flex-start', paddingHorizontal: small ? 0 : space.sm, paddingVertical: space.sm }}>
+            <SkySwitch height={small ? 21 : 34} />
+          </View>
           <SideItem small={small} icon={SETTINGS.icon} label={SETTINGS.label} selected={path === SETTINGS.href} onPress={() => path !== SETTINGS.href && go(SETTINGS.href)} />
           {width >= FULL_MENU && <SideItem small={small} icon={folded ? 'keyboard_double_arrow_right' : 'keyboard_double_arrow_left'} label={folded ? 'Open the menu' : 'Fold the menu'} onPress={() => foldMenu(!folded)} />}
           {/* The two of you, at the foot of the menu. */}

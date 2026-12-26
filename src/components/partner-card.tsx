@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Easing, Modal, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { HeartBurst } from '@/components/daily';
 import { openLink } from '@/components/links';
@@ -12,6 +12,7 @@ import { heartbeat, type Mood } from '@/lib/daily';
 import { addDays, dayLabel, daysBetween, parseISODate, toISODate, today } from '@/lib/dates';
 import { isFresh, songLine, type NowPlaying } from '@/lib/music';
 import { loadQuestions } from '@/lib/questions';
+import { useColorScheme } from '@/lib/scheme';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { alpha, isThemeName, mix, radius, space, THEMES, useColors, useThemeName } from '@/lib/theme';

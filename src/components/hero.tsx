@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, useColorScheme, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, View, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
+import { useColorScheme } from '@/lib/scheme';
 import { radius, useThemeName, type ThemeName } from '@/lib/theme';
 
 const W = 360;
@@ -705,6 +706,8 @@ export function Hero({ height = 230, children, theme: forced }: { height?: numbe
     <View style={{ height, borderRadius: radius.xl, overflow: 'hidden' }}>
       <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Scene dark={dark} height={height} reduced={reduced} />
+        {/* Light along the edge, as if the picture were behind glass. */}
+        <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: radius.xl, borderWidth: 1, borderColor: dark ? 'rgba(255,240,228,0.28)' : 'rgba(255,255,255,0.6)', boxShadow: 'inset 0px 1px 10px rgba(255,255,255,0.22)' }} />
       </View>
       {children}
     </View>

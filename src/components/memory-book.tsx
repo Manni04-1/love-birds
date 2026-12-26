@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Pressable, ScrollView, useWindowDimensions, useColorScheme, View, type LayoutChangeEvent } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, ScrollView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 
 import { Image } from 'expo-image';
 
@@ -14,6 +14,7 @@ import { longDate, parseISODate } from '@/lib/dates';
 import { useDesk } from '@/lib/desk';
 import type { MemoryComment } from '@/lib/memory-comments';
 import { COVER_COLORS, type BookCover } from '@/lib/memory-extras';
+import { useColorScheme } from '@/lib/scheme';
 import { mix, radius, space, useColors } from '@/lib/theme';
 import type { Memory } from '@/lib/types';
 

@@ -1,12 +1,13 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { RoundButton, SwipeDeck } from '@/components/swipe-deck';
 import { Button, Chip, Empty, ErrorText, Glyph, Row, T } from '@/components/ui';
 import { CATEGORIES, categoryInfo, costLabel, type IdeaCategory } from '@/content/ideas';
 import { useDesk } from '@/lib/desk';
 import { hashRank } from '@/lib/games';
+import { useColorScheme } from '@/lib/scheme';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import { radius, space, useColors } from '@/lib/theme';

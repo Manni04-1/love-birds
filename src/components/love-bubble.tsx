@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
-import { useColorScheme, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
+import { useColorScheme } from '@/lib/scheme';
 import type { BubbleStyle } from '@/lib/types';
 
 /**
