@@ -193,9 +193,8 @@ export function useDailyPhotos(userId: string | undefined, pastDays = 0) {
   return { today: days?.[0] ?? null, past: days?.slice(1) ?? [], loaded: days !== null, reload: load };
 }
 
-/** Adds today's photo, or swaps it if you've already added one. */
-export async function saveDailyPhoto(coupleId: string, userId: string, photoPath: string, caption: string) {
-  const day = todayISO();
+/** Adds your photo for a day (today unless you say otherwise), or swaps it if you've already added one. */
+export async function saveDailyPhoto(coupleId: string, userId: string, photoPath: string, caption: string, day = todayISO()) {
   const changes = { photo_path: photoPath, caption: caption.trim() || null };
   const { data, error } = await supabase
     .from('daily_photos')
