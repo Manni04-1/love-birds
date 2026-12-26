@@ -4,14 +4,17 @@ import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { Scratch } from '@/components/chat-fun';
+import { FloatingHearts } from '@/components/floating-hearts';
 import { BackHeader } from '@/components/game-ui';
+import { GuardedCheckin, LateCheckinSheet } from '@/components/late-checkin';
 import { Avatar, Button, Card, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
 import { saveCheckin, useCheckins, type Checkin } from '@/lib/daily';
 import { clockLabel, dayLabel, today } from '@/lib/dates';
 import { refreshEveningReminder } from '@/lib/notifications';
 import { useCouple } from '@/lib/session';
 import { friendlyError } from '@/lib/supabase';
-import { space, useColors } from '@/lib/theme';
+import { radius, space, useColors } from '@/lib/theme';
 
 const PARTS = [
   { key: 'rose', emoji: '🌹', label: 'Rose', hint: 'The best bit of your day' },
@@ -43,6 +46,10 @@ export default function CheckinScreen() {
   const [bud, setBud] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The day you're filling in late, and the day you've just unlocked and not scratched open yet.
+  const [lateDay, setLateDay] = useState<string | null>(null);
+  const [unlocked, setUnlocked] = useState<string | null>(null);
+  const [burst, setBurst] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -71,6 +78,14 @@ export default function CheckinScreen() {
       setError(friendlyError(e));
     }
     setBusy(false);
+  }
+
+  /** Adds your rose, thorn and bud to a day you missed, which unlocks your partner's. */
+  async function shareLate(day: string, r: string, th: string, b: string) {
+    await saveCheckin(couple.id, r, th, b, day);
+    setUnlocked(day);
+    setLateDay(null);
+    await reload();
   }
 
   const values = { rose, thorn, bud };
@@ -164,17 +179,34 @@ export default function CheckinScreen() {
               <T variant="small" muted style={{ fontWeight: '700', marginTop: 4 }}>
                 {partner.name}
               </T>
-              {d.partner?.rose ? (
+              {d.partner?.rose && unlocked === d.day ? (
+                <View style={{ borderRadius: radius.md, overflow: 'hidden' }}>
+                  <Scratch
+                    label={`${partner.name}'s rose, thorn and bud, unlocked`}
+                    onReveal={() => {
+                      setUnlocked(null);
+                      setBurst((n) => n + 1);
+                    }}>
+                    <View style={{ minHeight: 84, justifyContent: 'center' }}>
+                      <Lines checkin={d.partner} />
+                    </View>
+                  </Scratch>
+                </View>
+              ) : d.partner?.rose ? (
                 <Lines checkin={d.partner} />
+              ) : d.partner ? (
+                <GuardedCheckin name={partner.name} animal={partner.animal} day={d.day} onPay={() => setLateDay(d.day)} />
               ) : (
                 <T variant="small" muted>
-                  {d.partner ? 'Hidden, because you skipped this one' : 'No check-in'}
+                  No check-in
                 </T>
               )}
             </Card>
           ))}
         </ScrollView>
       </KeyboardAvoidingView>
+      <LateCheckinSheet day={lateDay} name={partner.name} animal={partner.animal} onClose={() => setLateDay(null)} onShare={shareLate} />
+      <FloatingHearts burst={burst} emoji="🌹" />
     </SafeAreaView>
   );
 }
