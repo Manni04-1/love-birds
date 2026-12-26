@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Animated, Pressable, RefreshControl, ScrollView, useColorScheme, View } from 'react-native';
+import { Animated, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -16,12 +16,14 @@ import { PartnerCard } from '@/components/partner-card';
 import { Photo } from '@/components/photo';
 import { SurpriseSheet } from '@/components/surprises';
 import { FloatingHearts } from '@/components/floating-hearts';
+import { SkySwitch } from '@/components/sky-switch';
 import { TogetherCount } from '@/components/together-count';
 import { Button, Card, DateField, Glyph, HoldContext, Row, T } from '@/components/ui';
 import { gestureFor } from '@/content/gestures';
 import { saveMood, useCheckins, useDailyPhotos, useGestureDone, useMoods, useNudges } from '@/lib/daily';
 import { addDays, dayNumber, greeting, longDate, shortDate, toISODate, today } from '@/lib/dates';
-import { pageWidth, useDesk } from '@/lib/desk';
+import { NARROW, pageWidth, useDesk } from '@/lib/desk';
+import { onComputer } from '@/lib/device';
 import { ago, inDays, latestActivity, loadLastMessageFrom, loadLookBack, loadWaiting, useHomeLayout, useSeen, type HomeSection, type LookBack, type Waiting } from '@/lib/home';
 import { countNewMemories, useNewMemoriesShown } from '@/lib/new-memories';
 import { songLine, useNowPlaying } from '@/lib/music';
@@ -30,6 +32,7 @@ import { guiltLevel, useIous } from '@/lib/iou';
 import { CATEGORY, useQuestions } from '@/lib/questions';
 import { monthKey, shiftMonth } from '@/lib/recap';
 import { useRoom } from '@/lib/room';
+import { useColorScheme } from '@/lib/scheme';
 import { useCouple } from '@/lib/session';
 import { specialDays } from '@/lib/special-days';
 import { useMilestones } from '@/lib/story';
@@ -94,6 +97,8 @@ const MAIN = new Set<HomeSection>(['waiting', 'today', 'lookback']);
 export default function Home() {
   const c = useColors();
   const { wide } = useDesk();
+  // On a computer the sun and moon switch is in the side menu, when there is one.
+  const inMenu = useWindowDimensions().width >= NARROW && onComputer;
   const theme = useThemeName();
   const dark = useColorScheme() === 'dark';
   const ink = heroInk(theme, dark);
@@ -444,7 +449,7 @@ export default function Home() {
     lookback: lookBack ? <LookBackCard item={lookBack} /> : null,
   };
 
-  const heroHeight = (together ? 412 : 346) + (bigFaces ? 52 : 0);
+  const heroHeight = (together ? 428 : 362) + (bigFaces ? 52 : 0);
   const shown = layout.order.filter((k) => !layout.hidden.includes(k) && sections[k]);
   const section = (k: HomeSection) => <View key={k}>{sections[k]}</View>;
   const top = (
@@ -452,55 +457,56 @@ export default function Home() {
       <Hero height={heroHeight}>
         <Fireflies height={heroHeight} />
         <View style={{ flex: 1, padding: space.lg, justifyContent: 'space-between' }}>
-          <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <T variant="eyebrow" color={ink.soft} style={shadow}>
+          <View style={{ gap: 4 }}>
+            <Row gap={space.sm}>
+              <T variant="eyebrow" color={ink.soft} style={[{ flex: 1 }, shadow]}>
                 {greeting()}
               </T>
-              <T variant="title" color={ink.ink} numberOfLines={1} style={shadow}>
-                {profile.name} & {partner.name}
-              </T>
+              {!inMenu && <SkySwitch height={34} />}
               <Pressable
-                onPress={() => setCardOpen(true)}
+                onPress={() => router.push('/settings')}
                 accessibilityRole="button"
-                accessibilityLabel={`${partner.name}: ${theirMood ? `feels ${theirMood.word ?? theirMood.emoji}. ` : ''}${nowLine}. Open ${partner.name}'s profile`}
+                accessibilityLabel="Settings"
+                hitSlop={6}
                 style={({ pressed }) => ({
-                  alignSelf: 'flex-start',
-                  flexDirection: 'row',
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
                   alignItems: 'center',
-                  gap: 6,
-                  maxWidth: '100%',
-                  paddingVertical: 4,
-                  paddingLeft: 6,
-                  paddingRight: 10,
-                  borderRadius: radius.pill,
+                  justifyContent: 'center',
                   backgroundColor: pillBg,
-                  opacity: pressed ? 0.75 : 1,
+                  opacity: pressed ? 0.7 : 1,
                 })}>
-                {room.partnerOnline ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34C759', marginLeft: 2 }} /> : null}
-                <T style={{ fontSize: 15, lineHeight: 19 }}>{theirMood?.emoji ?? '💭'}</T>
-                <T variant="fine" color={ink.ink} numberOfLines={1} style={{ flexShrink: 1, fontWeight: '700' }}>
-                  {partner.name} · {nowLine}
-                </T>
+                <Glyph name="settings" color={ink.ink} />
               </Pressable>
-            </View>
+            </Row>
+            <T variant="title" color={ink.ink} numberOfLines={1} style={shadow}>
+              {profile.name} & {partner.name}
+            </T>
             <Pressable
-              onPress={() => router.push('/settings')}
+              onPress={() => setCardOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel="Settings"
-              hitSlop={6}
+              accessibilityLabel={`${partner.name}: ${theirMood ? `feels ${theirMood.word ?? theirMood.emoji}. ` : ''}${nowLine}. Open ${partner.name}'s profile`}
               style={({ pressed }) => ({
-                width: 42,
-                height: 42,
-                borderRadius: 21,
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
                 alignItems: 'center',
-                justifyContent: 'center',
+                gap: 6,
+                maxWidth: '100%',
+                paddingVertical: 4,
+                paddingLeft: 6,
+                paddingRight: 10,
+                borderRadius: radius.pill,
                 backgroundColor: pillBg,
-                opacity: pressed ? 0.7 : 1,
+                opacity: pressed ? 0.75 : 1,
               })}>
-              <Glyph name="settings" color={ink.ink} />
+              {room.partnerOnline ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34C759', marginLeft: 2 }} /> : null}
+              <T style={{ fontSize: 15, lineHeight: 19 }}>{theirMood?.emoji ?? '💭'}</T>
+              <T variant="fine" color={ink.ink} numberOfLines={1} style={{ flexShrink: 1, fontWeight: '700' }}>
+                {partner.name} · {nowLine}
+              </T>
             </Pressable>
-          </Row>
+          </View>
           <View style={{ alignItems: 'center' }}>
             <Row gap={0}>
               {/* Tap your own animal or the heart and it bursts into hearts. */}

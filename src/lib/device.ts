@@ -17,8 +17,3 @@ export function rightClick(fn: (() => void) | undefined): object {
     },
   };
 }
-
-/** Keeps a switch's knob the same colour when it's on. Browsers colour it separately. */
-export function switchKnob(color: string): object {
-  return onComputer ? { activeThumbColor: color } : {};
-}

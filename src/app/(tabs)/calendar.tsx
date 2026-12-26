@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -16,6 +16,7 @@ import { iconFor, type PlanIcon } from '@/lib/plan-icons';
 import { hasMoments, ideaFor, loadFreeDays, loadMoments, setFree, type DayMoments, type FreeDay, type IdeaPick } from '@/lib/our-days';
 import { dayOf, isRepeat, loadPlans, loadUpcoming, plansByDay, rangeLabel, repeatLabel, type Occurrence } from '@/lib/plans';
 import { loadQuestions } from '@/lib/questions';
+import { useColorScheme } from '@/lib/scheme';
 import { useCouple } from '@/lib/session';
 import { specialDays, type SpecialDay } from '@/lib/special-days';
 import { useMilestones } from '@/lib/story';

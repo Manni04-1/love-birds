@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, AppState, BackHandler, Modal, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { Animated, AppState, BackHandler, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
@@ -7,6 +7,7 @@ import { LoveBirdsMark } from '@/components/mark';
 import { Glyph, Row, T } from '@/components/ui';
 import { Alert } from '@/lib/alert';
 import { deviceWord, onComputer } from '@/lib/device';
+import { useColorScheme } from '@/lib/scheme';
 import {
   biometricsAvailable,
   checkPin,

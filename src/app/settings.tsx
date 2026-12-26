@@ -1,16 +1,20 @@
 import { router } from 'expo-router';
 import { useUpdates } from 'expo-updates';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Linking, Platform, Pressable, ScrollView, Switch, Text, useColorScheme, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg from 'react-native-svg';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { BackupControls } from '@/components/backup';
 import { ChangePassword } from '@/components/change-password';
 import { ChimePicker } from '@/components/chime-picker';
 import { PinSetup, useAppLock, type PinTask } from '@/components/app-lock';
+import { GlassSwitch } from '@/components/glass-switch';
 import { ProblemReports } from '@/components/problem-reports';
 import { Hero, heroInk } from '@/components/hero';
+import { Silk } from '@/components/silk';
+import { SkySwitch } from '@/components/sky-switch';
 import { bubbleInk, LoveBubble } from '@/components/love-bubble';
 import { Avatar, Button, Chip, DateField, ErrorText, Field, Glyph, IconButton, Row, T, type GlyphName } from '@/components/ui';
 import { IouSettings } from '@/components/iou';
@@ -19,7 +23,7 @@ import { today } from '@/lib/dates';
 import { sharedHeat } from '@/lib/games';
 import { chimeFor, chimeInfo, type ChimeKey } from '@/lib/chimes';
 import { useDesk } from '@/lib/desk';
-import { deviceWord, onComputer, switchKnob } from '@/lib/device';
+import { deviceWord, onComputer } from '@/lib/device';
 import { biometricsAvailable, setBiometrics, setLockAfter, type LockAfter } from '@/lib/lock';
 import {
   changeChime,
@@ -37,7 +41,8 @@ import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
 import type { BubbleStyle } from '@/lib/types';
 import { ANIMALS } from '@/content/animals';
-import { FONTS, fontFor, radius, space, THEMES, useColors, useFontName, useThemeName, type FontName, type ThemeName } from '@/lib/theme';
+import { setSchemeChoice, useColorScheme, useSchemeChoice } from '@/lib/scheme';
+import { FONTS, fontFor, mix, radius, space, THEMES, useColors, useFontName, useThemeName, type FontName, type ThemeName } from '@/lib/theme';
 import { downloadUpdate, restartIntoUpdate, updatesEnabled, versionLabel } from '@/lib/updates';
 import type { WidgetName } from '@/widgets/data';
 import { pinWidget } from '@/widgets/sync';
@@ -51,7 +56,7 @@ const WIDGET_CHOICES: { name: WidgetName; label: string; size: string; badge: st
 /** On a computer, Settings is split into parts with a menu beside them. These are the groups in each. */
 const PARTS: { title: string; icon: GlyphName; groups: string[] }[] = [
   { title: 'You two', icon: 'heart', groups: ['You two', 'Your animal'] },
-  { title: 'Look', icon: 'sparkles', groups: ['Theme', 'Font', 'Your chat bubble'] },
+  { title: 'Look', icon: 'sparkles', groups: ['Light and dark', 'Theme', 'Font', 'Your chat bubble'] },
   { title: 'Games and dailies', icon: 'smile', groups: ['After dark', 'IOUs for missed dailies'] },
   { title: 'Notifications', icon: 'bell', groups: ['Notifications'] },
   { title: 'Lock and privacy', icon: 'lock', groups: ['App lock', 'Privacy'] },
@@ -86,6 +91,39 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
     </View>
   );
 }
+
+/** The sun and moon switch, on silk that shows off the theme's light. */
+function LightAndDark() {
+  const c = useColors();
+  const dark = useColorScheme() === 'dark';
+  const following = useSchemeChoice() === 'auto';
+  const [width, setWidth] = useState(0);
+  return (
+    <Group label="Light and dark">
+      <View
+        onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
+        style={{ height: STAGE, borderRadius: radius.md, overflow: 'hidden', backgroundColor: dark ? mix(c.page, '#000000', 0.45) : c.page, alignItems: 'center', justifyContent: 'center' }}>
+        {width > 0 && (
+          <Svg width={width} height={STAGE} style={{ position: 'absolute', left: 0, top: 0 }}>
+            <Silk w={width} h={STAGE} c={c} dark={dark} />
+          </Svg>
+        )}
+        <SkySwitch height={84} />
+      </View>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <View style={{ flex: 1 }}>
+          <T variant="strong">Follow my {deviceWord}</T>
+          <T variant="small" muted>
+            {following ? `Changes when your ${deviceWord} does. Use the switch above to pick for yourself.` : `Staying ${dark ? 'dark' : 'light'} on this ${deviceWord}, whatever its own setting is.`}
+          </T>
+        </View>
+        <GlassSwitch value={following} onValueChange={(on) => setSchemeChoice(on ? 'auto' : dark ? 'dark' : 'light')} accessibilityLabel={`Follow my ${deviceWord}`} />
+      </Row>
+    </Group>
+  );
+}
+
+const STAGE = 168;
 
 const LOOKS: { look: BubbleStyle; label: string; sample: string }[] = [
   { look: 'hearts', label: 'Fuchsia with hearts', sample: 'Miss you 💕' },
@@ -454,9 +492,11 @@ export default function Settings() {
               <ErrorText>{error}</ErrorText>
             </Group>
 
+            <LightAndDark />
+
             <Group label="Theme">
               <T variant="small" muted>
-                Changes the colours and the moving picture on Home. Just for you: {partner.name} picks their own. Each theme has a light and a dark look that follows your {deviceWord}.
+                Changes the colours and the moving picture on Home. Just for you: {partner.name} picks their own. Each theme has a light and a dark look.
               </T>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
                 {THEMES.map((t) => (
@@ -559,15 +599,13 @@ export default function Settings() {
                     A small pop-up when {partner.name} writes while you&apos;re in another window. It never shows the message itself. Love Birds has to be open, but it can be minimised.
                   </T>
                 </View>
-                <Switch
+                <GlassSwitch
                   value={popUps}
                   onValueChange={async (on) => {
                     const now = await setPopUps(on);
                     setPopUpsShown(now === 'on');
                     setNotifNote(now === 'blocked' ? 'Your browser is blocking pop-ups from Love Birds. Click the icon at the left of the address bar, allow notifications, then try again.' : '');
                   }}
-                  trackColor={{ true: c.accent, false: c.line }}
-                  thumbColor={c.surface} {...switchKnob(c.surface)}
                   accessibilityLabel="Pop-ups on this computer"
                 />
               </Row>
@@ -599,11 +637,9 @@ export default function Settings() {
                       8 PM, for your rose, thorn and bud and your photo of the day. Skipped once you&apos;ve checked in.
                     </T>
                   </View>
-                  <Switch
+                  <GlassSwitch
                     value={evening}
                     onValueChange={toggleEvening}
-                    trackColor={{ true: c.accent, false: c.line }}
-                    thumbColor={c.surface} {...switchKnob(c.surface)}
                     accessibilityLabel="Evening reminder"
                   />
                 </Row>
@@ -643,14 +679,12 @@ export default function Settings() {
                       Notifications say “New message” instead of showing what {partner.name} wrote in the chat or a letter, so no one else can read it on your lock screen.
                     </T>
                   </View>
-                  <Switch
+                  <GlassSwitch
                     value={privateOn}
                     onValueChange={(on) => {
                       setPrivateOn(on);
                       saveProfile({ private_notifications: on });
                     }}
-                    trackColor={{ true: c.accent, false: c.line }}
-                    thumbColor={c.surface} {...switchKnob(c.surface)}
                     accessibilityLabel="Private notifications"
                   />
                 </Row>
@@ -698,11 +732,9 @@ export default function Settings() {
                     Ask for a PIN when the app opens, so no one else can read your chats on this {deviceWord}.
                   </T>
                 </View>
-                <Switch
+                <GlassSwitch
                   value={lock.on}
                   onValueChange={(on) => setPinTask(on ? 'on' : 'off')}
-                  trackColor={{ true: c.accent, false: c.line }}
-                  thumbColor={c.surface} {...switchKnob(c.surface)}
                   accessibilityLabel="Lock Love Birds"
                 />
               </Row>
@@ -711,14 +743,12 @@ export default function Settings() {
                   <T variant="strong" style={{ flex: 1 }}>
                     Unlock with fingerprint
                   </T>
-                  <Switch
+                  <GlassSwitch
                     value={lock.biometrics}
                     onValueChange={async (on) => {
                       await setBiometrics(on);
                       await reloadLock();
                     }}
-                    trackColor={{ true: c.accent, false: c.line }}
-                    thumbColor={c.surface} {...switchKnob(c.surface)}
                     accessibilityLabel="Unlock with fingerprint"
                   />
                 </Row>

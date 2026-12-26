@@ -26,7 +26,7 @@ import { parseISODate, shortDate, timeLabel, toISODate, toTimeString } from '@/l
 import { animalEmoji } from '@/content/animals';
 import { onComputer } from '@/lib/device';
 import { useSession } from '@/lib/session';
-import { cardShadow, fontFor, radius, space, useColors, useFontName } from '@/lib/theme';
+import { cardShadow, fontFor, LIT_EDGE, radius, space, useColors, useFontName } from '@/lib/theme';
 
 /* Text ------------------------------------------------------------------- */
 
@@ -125,7 +125,7 @@ export function Card({
   const hold = useContext(HoldContext);
   const bg = tone === 'accent' ? c.accent : tone === 'soft' ? c.accentSoft : c.surface;
   const border = tone === 'plain' ? c.line : 'transparent';
-  const base: ViewStyle = { backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: 6, boxShadow: tone === 'plain' ? cardShadow(c) : undefined };
+  const base: ViewStyle = { backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: 6, boxShadow: tone === 'accent' ? LIT_EDGE : cardShadow(c) };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
     <Pressable
@@ -183,7 +183,7 @@ export function Button({
       accessibilityState={{ disabled: !!off, busy: !!loading }}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: l.bg, borderColor: l.border, opacity: disabled ? 0.5 : 1 },
+        { backgroundColor: l.bg, borderColor: l.border, opacity: disabled ? 0.5 : 1, boxShadow: variant === 'ghost' || variant === 'outline' ? undefined : LIT_EDGE },
         size === 'small' && styles.buttonSmall,
         pressed && !off && { opacity: 0.85, transform: [{ scale: 0.98 }] },
         style,

@@ -1,8 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
-import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { HEART_PATH, leafPath, ribbonHeart } from '@/components/hero';
+import { useColorScheme } from '@/lib/scheme';
+import { Silk } from '@/components/silk';
 import { useColors, useThemeName, type Colors, type ThemeName } from '@/lib/theme';
 
 /*
@@ -413,8 +415,11 @@ export function ThemeBackdrop({ theme: forced }: { theme?: ThemeName }) {
         if (width > 0 && height > 0 && (Math.round(width) !== Math.round(w) || Math.round(height) !== Math.round(h))) setSize({ w: width, h: height });
       }}>
       {/* Kept faint, so the cards in front are what you notice. */}
-      <Svg width={w} height={h} opacity={0.6}>
-        <Draw w={w} h={h} dark={dark} c={c} id={id} />
+      <Svg width={w} height={h}>
+        <Silk w={w} h={h} c={c} dark={dark} />
+        <G opacity={0.55}>
+          <Draw w={w} h={h} dark={dark} c={c} id={id} />
+        </G>
       </Svg>
     </View>
   );

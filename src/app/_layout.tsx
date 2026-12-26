@@ -14,18 +14,20 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, type ReactNode } from 'react';
-import { useColorScheme } from 'react-native';
+
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AlertHost } from '@/components/alert-host';
 import { AppLock } from '@/components/app-lock';
 import { CritterMoments } from '@/components/critter-moment';
+import { DaybreakHost } from '@/components/daybreak';
 import { Intro } from '@/components/intro';
 import { Oops } from '@/components/oops';
 import { formOptions, screenFrame } from '@/components/screen-frame';
 import { Shell } from '@/components/shell';
 import { installProblemReports, sendProblemReports } from '@/lib/crash-reports';
 import { onComputer } from '@/lib/device';
+import { useColorScheme, useSchemeLoaded } from '@/lib/scheme';
 import { SessionProvider, useSession } from '@/lib/session';
 import { FontNameProvider, isFontName, isThemeName, setCustomFonts, ThemeNameProvider, useColors } from '@/lib/theme';
 import { useAppUpdates } from '@/lib/updates';
@@ -135,14 +137,15 @@ export default function RootLayout() {
   });
   // If the fonts can't load, the app carries on with the phone's own font.
   setCustomFonts(fontsLoaded);
-  if (!fontsLoaded && !fontError) return null;
+  const schemeLoaded = useSchemeLoaded();
+  if (!schemeLoaded || (!fontsLoaded && !fontError)) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
         <SessionProvider>
           <Themed>
-            <StatusBar style="auto" />
+            <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
             <AppLock>
               <Shell>
                 <Routes />
@@ -150,6 +153,7 @@ export default function RootLayout() {
               <CritterMoments />
             </AppLock>
             <AlertHost />
+            <DaybreakHost />
             <Intro />
           </Themed>
         </SessionProvider>

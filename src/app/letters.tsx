@@ -1,19 +1,20 @@
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
 import { Envelope } from '@/components/envelope';
 import { BackHeader } from '@/components/game-ui';
+import { GlassSwitch } from '@/components/glass-switch';
 import { useReducedMotion } from '@/components/hero';
 import { Photo } from '@/components/photo';
 import { Button, Chip, DateField, Empty, ErrorText, Field, Glyph, IconButton, Row, T, sheetWidth } from '@/components/ui';
 import { OCCASIONS, occasionEmoji } from '@/content/letters';
 import { Alert } from '@/lib/alert';
 import { addDays, dayLabel, daysBetween, longDate, parseISODate, toISODate, today } from '@/lib/dates';
-import { onComputer, switchKnob } from '@/lib/device';
+import { onComputer } from '@/lib/device';
 import { pickPhoto, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/photos';
 import { useCouple } from '@/lib/session';
 import { friendlyError, supabase } from '@/lib/supabase';
@@ -259,14 +260,12 @@ function Write({ open, partnerName, onClose, onSent }: { open: boolean; partnerN
                   {partnerName} sees it waiting, but it stays locked until the day you pick.
                 </T>
               </View>
-              <Switch
+              <GlassSwitch
                 value={capsule}
                 onValueChange={(v) => {
                   setCapsule(v);
                   if (v && occasion === OCCASIONS[0].text) setOccasion('Open when the time comes');
                 }}
-                trackColor={{ true: c.accent, false: c.line }}
-                thumbColor={c.surface} {...switchKnob(c.surface)}
                 accessibilityLabel="Make it a time capsule"
               />
             </Row>
