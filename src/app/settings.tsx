@@ -9,6 +9,7 @@ import { ThemeBackdrop } from '@/components/backdrop';
 import { BackupControls } from '@/components/backup';
 import { ChangePassword } from '@/components/change-password';
 import { ChimePicker } from '@/components/chime-picker';
+import { LockLookSettings } from '@/components/lock-look-settings';
 import { PinSetup, useAppLock, type PinTask } from '@/components/app-lock';
 import { GlassSwitch } from '@/components/glass-switch';
 import { ProblemReports } from '@/components/problem-reports';
@@ -59,7 +60,7 @@ const PARTS: { title: string; icon: GlyphName; groups: string[] }[] = [
   { title: 'Look', icon: 'sparkles', groups: ['Light and dark', 'Theme', 'Font', 'Your chat bubble'] },
   { title: 'Games and dailies', icon: 'smile', groups: ['After dark', 'IOUs for missed dailies'] },
   { title: 'Notifications', icon: 'bell', groups: ['Notifications'] },
-  { title: 'Lock and privacy', icon: 'lock', groups: ['App lock', 'Privacy'] },
+  { title: 'Lock and privacy', icon: 'lock', groups: ['App lock', 'Your lock screen', 'Privacy'] },
   { title: 'Backup', icon: 'download', groups: ['Backup'] },
   { title: 'Keyboard shortcuts', icon: 'keyboard', groups: ['Keyboard shortcuts'] },
   { title: 'App and account', icon: 'settings', groups: ['App', 'Problem reports', 'Account'] },
@@ -775,6 +776,12 @@ export default function Settings() {
                 </>
               )}
             </Group>
+
+            {lock.on && (
+              <Group label="Your lock screen">
+                <LockLookSettings partnerName={partner.name} name={profile.name} />
+              </Group>
+            )}
 
             <Group label="Privacy">
               <T variant="small">

@@ -12,6 +12,8 @@ export type Moment = {
   text: string;
   /** Where a tap goes, if anywhere. */
   to?: '/chat' | '/memories' | '/our-story';
+  /** Which animal says it, when it isn't the usual one. The other peeks out beside it, embarrassed. */
+  by?: 'panda' | 'kangaroo';
   key: number;
 };
 

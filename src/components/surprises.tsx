@@ -5,6 +5,7 @@ import { CritterArt } from '@/components/animal-art';
 import { useAppLock } from '@/components/app-lock';
 import { FloatingHearts } from '@/components/floating-hearts';
 import { useReducedMotion } from '@/components/hero';
+import { LockNoteSheet } from '@/components/lock-note';
 import { Button, ErrorText, Glyph, Row, Sheet, T } from '@/components/ui';
 import { heartbeat } from '@/lib/daily';
 import { go } from '@/lib/go';
@@ -18,6 +19,7 @@ export function SurpriseSheet({ open, onClose, partnerName, onSent }: { open: bo
   const c = useColors();
   const [busy, setBusy] = useState<SurpriseKind | null>(null);
   const [error, setError] = useState('');
+  const [writing, setWriting] = useState(false);
 
   async function send(kind: SurpriseKind, emoji: string) {
     if (busy) return;
@@ -33,6 +35,8 @@ export function SurpriseSheet({ open, onClose, partnerName, onSent }: { open: bo
     }
     setBusy(null);
   }
+
+  if (writing) return <LockNoteSheet open={open} onClose={() => { setWriting(false); onClose(); }} partnerName={partnerName} onLeft={() => onSent('💌')} />;
 
   return (
     <Sheet open={open} onClose={onClose}>
@@ -73,6 +77,7 @@ export function SurpriseSheet({ open, onClose, partnerName, onSent }: { open: bo
         ))}
       </View>
       <ErrorText>{error}</ErrorText>
+      <Button title="Leave a note for next time" variant="outline" icon={<Glyph name="mail" color={c.ink} size={18} />} onPress={() => setWriting(true)} />
       <Button
         title="Record a voice note instead"
         variant="outline"

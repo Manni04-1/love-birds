@@ -5,6 +5,7 @@ import { clearWidgets } from '@/widgets/sync';
 
 import { onComputer } from './device';
 import { clearLock } from './lock';
+import { forgetLook } from './lock-look';
 import { forgetThisPhone } from './notifications';
 import { supabase } from './supabase';
 import type { Couple, Profile } from './types';
@@ -83,6 +84,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (userId) await forgetThisPhone(userId).catch(() => {});
     // The lock belongs to the account on this phone, so the next person to sign in starts without it.
     await clearLock().catch(() => {});
+    await forgetLook();
     // Signing out on a computer leaves your phone signed in.
     await supabase.auth.signOut({ scope: onComputer ? 'local' : 'global' });
     // Home-screen widgets stop showing your names and plans.

@@ -1,28 +1,50 @@
+import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, AppState, BackHandler, Modal, Pressable, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppState, BackHandler, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { FloatingHearts } from '@/components/floating-hearts';
+import { useReducedMotion } from '@/components/hero';
+import { BeatingHeart, Bubble, Characters, LockBackdrop, lockShades, Speech, type Mood } from '@/components/lock-scene';
 import { LoveBirdsMark } from '@/components/mark';
+import { PadKey, PinPad } from '@/components/pin-pad';
 import { Glyph, Row, T } from '@/components/ui';
+import { DANCING, DECREES, KISS, LINES, linesFor, LOCKED_OUT, pickLine, RIGHT, WINK, WOKEN, WRONG, type Line, type Speaker } from '@/content/lock-lines';
 import { Alert } from '@/lib/alert';
 import { deviceWord, onComputer } from '@/lib/device';
-import { useColorScheme } from '@/lib/scheme';
 import {
   biometricsAvailable,
   checkPin,
   clearLock,
   leftOnPurpose,
   lockedOutUntil,
-  PIN_LENGTH,
   readLock,
   setBiometrics,
   setPin,
   unlockWithBiometrics,
   type LockSettings,
 } from '@/lib/lock';
+import {
+  countVisit,
+  festiveFor,
+  greetingFor,
+  loadLook,
+  loadPerson,
+  loadSaid,
+  loadVisits,
+  rememberPerson,
+  rememberSaid,
+  specialToday,
+  type LockLook,
+  type LockPerson,
+  type Visits,
+} from '@/lib/lock-look';
+import { seeLockNote, waitingNote, type LockNote } from '@/lib/lock-notes';
+import { showMoment } from '@/lib/moments';
 import { useSession } from '@/lib/session';
 import { space, useColors } from '@/lib/theme';
+import type { Couple, Profile } from '@/lib/types';
 
 /** On a computer, how long without the mouse or keyboard before it locks. */
 const IDLE_MS = 5 * 60_000;
@@ -44,147 +66,132 @@ export function useAppLock() {
   return useContext(LockContext);
 }
 
-/* The number pad --------------------------------------------------------- */
-
-function useCountdown(until: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (until <= Date.now()) return;
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0);
-    const t = setInterval(tick, 1000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, [until]);
-  const left = Math.max(0, Math.ceil((until - now) / 1000));
-  return left;
-}
-
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'extra', '0', 'del'];
-
-/**
- * Four dots and a number pad. onDone gets the PIN once all four digits are in,
- * and returns an error to show (the dots shake and clear) or nothing if it's fine.
- */
-export function PinPad({
-  title,
-  note,
-  onDone,
-  extra,
-  waitUntil = 0,
-  light,
-}: {
-  title: string;
-  note?: string;
-  onDone: (pin: string) => Promise<string | null | void>;
-  extra?: ReactNode;
-  waitUntil?: number;
-  /** White text and keys, for the lock screen's coloured background. */
-  light?: boolean;
-}) {
-  const c = useColors();
-  const ink = light ? '#FFFFFF' : c.ink;
-  const [digits, setDigits] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [shake] = useState(() => new Animated.Value(0));
-  const wait = useCountdown(waitUntil);
-
-  async function press(key: string) {
-    if (busy || wait > 0) return;
-    if (key === 'del') return setDigits((d) => d.slice(0, -1));
-    const next = digits + key;
-    setError('');
-    setDigits(next);
-    if (next.length < PIN_LENGTH) return;
-    setBusy(true);
-    const problem = await onDone(next);
-    setBusy(false);
-    setDigits('');
-    if (problem) {
-      setError(problem);
-      Animated.sequence([10, -10, 7, -7, 0].map((x) => Animated.timing(shake, { toValue: x, duration: 55, useNativeDriver: true }))).start();
-    }
-  }
-
-  // On a computer you can type the PIN too.
-  const typed = useRef(press);
-  useEffect(() => {
-    typed.current = press;
-  });
-  useEffect(() => {
-    if (!onComputer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (/^[0-9]$/.test(e.key)) typed.current(e.key);
-      else if (e.key === 'Backspace') typed.current('del');
-      else return;
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const message = wait > 0 ? `Too many tries. Try again in ${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}` : error || note || ' ';
-
-  return (
-    <View style={{ alignItems: 'center', gap: space.lg, width: '100%' }}>
-      <T variant="heading" color={ink} style={{ textAlign: 'center' }}>
-        {title}
-      </T>
-      <Animated.View style={{ flexDirection: 'row', gap: space.lg, transform: [{ translateX: shake }] }} accessibilityLabel={`${digits.length} of ${PIN_LENGTH} digits entered`}>
-        {Array.from({ length: PIN_LENGTH }, (_, i) => (
-          <View
-            key={i}
-            style={{ width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: ink, backgroundColor: i < digits.length ? ink : 'transparent' }}
-          />
-        ))}
-      </Animated.View>
-      <T variant="small" color={light ? 'rgba(255,255,255,0.9)' : error || wait ? c.danger : c.muted} style={{ textAlign: 'center', minHeight: 20, fontWeight: '600' }} accessibilityLiveRegion="polite">
-        {message}
-      </T>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 288, justifyContent: 'space-between', rowGap: space.md }}>
-        {KEYS.map((key) => {
-          if (key === 'extra') return <View key={key} style={styles.key}>{extra}</View>;
-          const del = key === 'del';
-          return (
-            <Pressable
-              key={key}
-              onPress={() => press(key)}
-              disabled={wait > 0}
-              accessibilityRole="button"
-              accessibilityLabel={del ? 'Delete' : key}
-              style={({ pressed }) => [
-                styles.key,
-                { backgroundColor: del ? 'transparent' : light ? 'rgba(255,255,255,0.18)' : c.surface2, opacity: wait > 0 ? 0.4 : pressed ? 0.6 : 1 },
-              ]}>
-              {del ? <Glyph name="backspace" color={ink} size={26} /> : <T style={{ fontSize: 30, lineHeight: 36 }} color={ink}>{key}</T>}
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
 /* The lock screen -------------------------------------------------------- */
 
-/** The lock screen's background: the theme's colour, or a deep version of it at night. */
-function useLockBackground() {
-  const c = useColors();
-  return useColorScheme() === 'dark' ? c.accentSoft : c.accent;
-}
+/** How long the hearts and the jump get before the app opens. Tapping skips it. */
+const CHEER_MS = 650;
+/** Left alone this long, the animals nod off. */
+const SLEEPY_MS = 25_000;
+
+type Scene = { look: LockLook; person: LockPerson | null; visits: Visits; roll: number; at: Date };
 
 function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: () => void }) {
-  const background = useLockBackground();
-  const { profile, signOut } = useSession();
+  const c = useColors();
+  const { profile, partner, couple, session, signOut } = useSession();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const userId = session?.user.id;
   const [waitUntil, setWaitUntil] = useState(0);
+  const [scene, setScene] = useState<Scene | null>(null);
+  const [mood, setMood] = useState<Mood>('hello');
+  const [line, setLine] = useState<Line | null>(null);
+  const [cheer, setCheer] = useState(0);
+  const [hearts, setHearts] = useState(0);
+  const [nudged, setNudged] = useState<Record<Speaker, number>>({ panda: 0, kangaroo: 0 });
+  const [touched, setTouched] = useState(0);
+  const [note, setNote] = useState<LockNote | null>(null);
+  const [letIn, setLetIn] = useState(false);
+  const taps = useRef({ n: 0, at: 0 });
+  const opening = useRef<{ timer: ReturnType<typeof setTimeout>; open: () => void } | null>(null);
 
+  // What this phone knows about you is enough to say hello before the server answers.
+  const person: LockPerson | null = profile && userId ? personFrom(profile, partner, couple) : (scene?.person ?? null);
+  const look = scene?.look ?? null;
+  const chatty = !!look && look.tone !== 'minimal';
+  const animal = person?.animal;
+  const festive = festiveFor(scene ? specialToday(person, scene.at) : null);
+  const greeting = scene ? greetingFor({ now: scene.at, person, look: scene.look, visits: scene.visits, roll: scene.roll }) : '';
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([loadLook(), loadPerson(userId), loadVisits(), loadSaid()]).then(([l, p, visits, said]) => {
+      if (!active) return;
+      setScene({ look: l, person: p, visits, roll: Math.random(), at: new Date() });
+      if (l.tone === 'minimal') return;
+      const first = pickLine(linesFor(LINES[l.tone], p?.animal, l.greeter), said);
+      if (!first) return;
+      setLine(first);
+      rememberSaid(first.text);
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  const coupleId = couple?.id;
+  useEffect(() => {
+    if (!coupleId || !userId) return;
+    let active = true;
+    waitingNote(coupleId, userId)
+      .then((n) => active && setNote(n))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [coupleId, userId]);
+
+  // Nobody touching anything: they fall asleep. After a wrong PIN they cheer up again on their own.
+  useEffect(() => {
+    if (mood !== 'hello' && mood !== 'worried') return;
+    const t = setTimeout(() => setMood(mood === 'worried' ? 'hello' : 'asleep'), mood === 'worried' ? 3200 : SLEEPY_MS);
+    return () => clearTimeout(t);
+  }, [mood, touched]);
+
+  useEffect(
+    () => () => {
+      if (opening.current) clearTimeout(opening.current.timer);
+    },
+    [],
+  );
+
+  function say(lines: Line[]) {
+    if (!chatty || !look) return;
+    const next = pickLine(linesFor(lines, animal, look.greeter), line ? [line.text] : []);
+    if (next) setLine(next);
+  }
+
+  function touch() {
+    setTouched((n) => n + 1);
+    if (mood === 'asleep') {
+      setMood('hello');
+      say(WOKEN);
+    } else if (mood === 'worried') setMood('hello');
+  }
+
+  function dance() {
+    setMood('happy');
+    setCheer((n) => n + 1);
+    setTimeout(() => setMood((m) => (m === 'happy' && !opening.current ? 'hello' : m)), 1100);
+  }
+
+  /** You're in. Hearts, a jump, and then the app, straight away if you'd rather not wait. */
+  const welcome = useCallback(async () => {
+    if (opening.current) return;
+    if (note && look?.noteFirst) seeLockNote(note.id);
+    const visit = await countVisit();
+    if (look && look.tone !== 'minimal') afterUnlock(visit, animal, !!note && !look.noteFirst);
+    const open = () => {
+      if (opening.current) clearTimeout(opening.current.timer);
+      onUnlock();
+    };
+    if (reduced || !look || look.tone === 'minimal') return open();
+    if (look.sound) playSparkle();
+    setLetIn(true);
+    setMood('happy');
+    setCheer((n) => n + 1);
+    setHearts((n) => n + 1);
+    setLine(pickLine(linesFor(RIGHT, animal, look.greeter)));
+    opening.current = { timer: setTimeout(open, CHEER_MS), open };
+  }, [animal, look, note, onUnlock, reduced]);
+
+  const welcomeNow = useRef(welcome);
+  useEffect(() => {
+    welcomeNow.current = welcome;
+  });
   const tryBiometrics = useCallback(async () => {
-    if (await unlockWithBiometrics()) onUnlock();
-  }, [onUnlock]);
+    if (await unlockWithBiometrics()) await welcomeNow.current();
+  }, []);
 
   useEffect(() => {
     lockedOutUntil().then(setWaitUntil);
@@ -194,9 +201,13 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
   async function submit(pin: string) {
     const result = await checkPin(pin);
     if (result.ok) {
-      onUnlock();
+      await welcome();
+      // Keeps the hearts full, and the keys quiet, until the app has opened.
+      await new Promise((done) => setTimeout(done, CHEER_MS));
       return null;
     }
+    setMood('worried');
+    say(result.waitUntil ? LOCKED_OUT : WRONG);
     setWaitUntil(result.waitUntil);
     if (result.waitUntil) return null;
     return `Wrong PIN. ${result.triesLeft} ${result.triesLeft === 1 ? 'try' : 'tries'} left before a short wait.`;
@@ -221,39 +232,168 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
     );
   }
 
+  // Little discoveries. None of them are written down anywhere in the app.
+  function tapName() {
+    touch();
+    const now = Date.now();
+    taps.current = { n: now - taps.current.at < 900 ? taps.current.n + 1 : 1, at: now };
+    if (taps.current.n < 5) return;
+    taps.current.n = 0;
+    dance();
+    say(DANCING);
+  }
+  function tapAnimal(who: Speaker) {
+    touch();
+    if (mood === 'asleep' || !look || look.tone === 'minimal') return;
+    setNudged((n) => ({ ...n, [who]: n[who] + 1 }));
+    const next = pickLine(linesFor(LINES[look.tone], animal, who), line ? [line.text] : []);
+    if (next) setLine(next);
+  }
+  function holdAnimal(who: Speaker) {
+    touch();
+    setNudged((n) => ({ ...n, [who]: n[who] + 1 }));
+    if (chatty) setLine(who === 'panda' ? KISS : WINK);
+    if (who === 'panda') setHearts((n) => n + 1);
+  }
+
+  // Everything fits on one screen: the keys and the animals shrink on a short one.
+  const room = height - insets.top - insets.bottom;
+  const short = room < 760;
+  const noteFirst = !!note && !!look?.noteFirst;
+  const keySize = Math.max(50, Math.min(76, Math.round(room * (short ? 0.084 : 0.09)), Math.floor((width - 72) / 3.6)));
+  // The animals get whatever the words and the keys leave.
+  const rest = keySize * 4.45 + (short ? 310 : 375) + (noteFirst ? 44 : 0) + (festive ? 28 : 0);
+  const size = Math.max(64, Math.min(132, Math.round(room - rest)));
+
   return (
-    <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => BackHandler.exitApp()}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: background, alignItems: 'center', justifyContent: 'space-between', padding: space.lg }}>
-        <View style={{ alignItems: 'center', gap: space.sm, marginTop: space.xl }}>
-          <LoveBirdsMark size={96} />
-          <T variant="title" color="#FFFFFF">
-            Love Birds
-          </T>
-          {profile?.name ? (
-            <T color="rgba(255,255,255,0.9)">Welcome back, {profile.name}</T>
-          ) : null}
-        </View>
-        <PinPad
-          light
-          title="Enter your PIN"
-          onDone={submit}
-          waitUntil={waitUntil}
-          extra={
-            settings.biometrics ? (
-              <Pressable onPress={tryBiometrics} accessibilityRole="button" accessibilityLabel="Use fingerprint" style={({ pressed }) => [styles.key, { opacity: pressed ? 0.6 : 1 }]}>
-                <Glyph name="fingerprint" color="#FFFFFF" size={30} />
+    <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => BackHandler.exitApp()}>
+      <View style={{ flex: 1, backgroundColor: lockShades(c).middle }}>
+        <LockBackdrop festive={festive} />
+        <ScrollView
+          bounces={false}
+          contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'space-between', gap: short ? space.xs : space.md, paddingHorizontal: space.lg, paddingTop: insets.top + (festive ? 40 : short ? space.sm : space.lg), paddingBottom: insets.bottom + (short ? space.xs : space.md) }}>
+          <View style={{ alignItems: 'center', gap: space.sm, width: '100%' }}>
+            <Row gap={space.sm}>
+              <Pressable onPress={tapName} accessibilityLabel="Love Birds" style={{ outlineStyle: 'solid', outlineWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <LoveBirdsMark size={34} />
+                <T variant="strong" color="#FFFFFF" maxFontSizeMultiplier={1.2} style={{ fontSize: 18 }}>
+                  Love Birds
+                </T>
               </Pressable>
-            ) : null
-          }
-        />
-        <Pressable onPress={forgot} accessibilityRole="button" hitSlop={10} style={{ marginBottom: space.md }}>
-          <T variant="small" color="#FFFFFF" style={{ fontWeight: '700', textDecorationLine: 'underline' }}>
-            Forgot PIN?
-          </T>
-        </Pressable>
-      </SafeAreaView>
+              <Pressable
+                onPress={() => {
+                  touch();
+                  setHearts((n) => n + 1);
+                }}
+                hitSlop={12}
+                accessibilityElementsHidden
+                importantForAccessibility="no">
+                <BeatingHeart size={18} />
+              </Pressable>
+            </Row>
+            <Pressable
+              onPress={() => {
+                touch();
+                say(LINES.romantic);
+              }}
+              style={{ minHeight: 34, justifyContent: 'center' }}>
+              <T variant="title" color="#FFFFFF" maxFontSizeMultiplier={1.15} style={{ textAlign: 'center', fontSize: 24, lineHeight: 30, maxWidth: 420 }}>
+                {greeting}
+              </T>
+            </Pressable>
+            {/* Someone is always saying something here, so there's always room for two lines. */}
+            <View style={{ minHeight: chatty || note ? 56 : 0, justifyContent: 'flex-end', marginTop: space.xs }}>
+              {note && mood !== 'happy' && mood !== 'worried' ? (
+                <NoteOnTheDoor note={note} from={partner?.name ?? person?.partnerName ?? 'your love'} open={noteFirst} width={Math.min(width - 48, 360)} />
+              ) : line ? (
+                <Speech key={line.text} line={line} width={Math.min(width - 48, 320)} />
+              ) : null}
+            </View>
+            <Characters size={size} mood={mood} cheer={cheer} variant={scene?.visits.count ?? 0} nudged={nudged} onTap={tapAnimal} onHold={holdAnimal} />
+          </View>
+          {/* Held to the bottom together, so the keys never move under your thumb. */}
+          <View style={{ width: '100%', gap: short ? space.sm : space.xl }}>
+            <PinPad
+              light
+              title={settings.biometrics ? 'Use your fingerprint or enter your PIN' : 'Enter your PIN'}
+              onDone={submit}
+              onTouch={touch}
+              waitUntil={waitUntil}
+              keySize={keySize}
+              extra={settings.biometrics ? <PadKey light special label="Use fingerprint" icon="fingerprint" size={keySize} onPress={tryBiometrics} /> : null}
+            />
+            <View style={{ alignItems: 'center', gap: 2 }}>
+              <Row gap={6}>
+                <Glyph name="lock" color="rgba(255,255,255,0.9)" size={14} />
+                <T variant="small" color="rgba(255,255,255,0.92)" maxFontSizeMultiplier={1.2}>
+                  {onComputer ? 'Made with love, just for the two of you.' : 'Your little world is private and secure.'}
+                </T>
+              </Row>
+              <Pressable onPress={forgot} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ paddingHorizontal: space.md, paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}>
+                <T variant="small" color="#FFFFFF" maxFontSizeMultiplier={1.2} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>
+                  Forgot your PIN?
+                </T>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+        <FloatingHearts burst={hearts} />
+        {/* Celebrating never holds you up: a tap anywhere goes straight in. */}
+        {letIn ? <Pressable onPress={() => opening.current?.open()} accessibilityLabel="Open Love Birds" style={[StyleSheet.absoluteFill, { zIndex: 60 }]} /> : null}
+      </View>
     </Modal>
   );
+}
+
+/** Your partner's note: waiting under the lock, or open on it if you chose that in Settings. */
+function NoteOnTheDoor({ note, from, open, width }: { note: LockNote; from: string; open: boolean; width: number }) {
+  return (
+    <View style={{ maxWidth: width }}>
+      <Bubble tail="47%">
+        <T variant="small" maxFontSizeMultiplier={1.2} color="#2B1A22" style={{ fontWeight: '700', textAlign: 'center' }}>
+          {open ? `💌 From ${from}` : `💌 ${from} left you a note. Unlock to read it.`}
+        </T>
+        {open ? (
+          <T maxFontSizeMultiplier={1.2} color="#2B1A22" style={{ textAlign: 'center', fontSize: 15, lineHeight: 20 }}>
+            {note.body}
+          </T>
+        ) : null}
+      </Bubble>
+    </View>
+  );
+}
+
+/** Now and then, one of them has something to say once you're in. */
+function afterUnlock(visit: { count: number; first: boolean }, animal: string | null | undefined, noteNext: boolean) {
+  if (visit.count % 100 === 0) return showMoment({ kind: 'milestone', text: `That's ${visit.count.toLocaleString('en-GB')} times you've come home to us!` });
+  // Your partner's note is about to open, and that matters more.
+  if (noteNext || Math.random() > 0.12) return;
+  const decree = pickLine(linesFor(DECREES, animal));
+  if (decree) showMoment({ kind: 'note', by: decree.who, text: decree.text });
+}
+
+let sparkle: AudioPlayer | null = null;
+function playSparkle() {
+  try {
+    sparkle ??= createAudioPlayer(require('../../assets/sounds/sparkle.mp3'));
+    sparkle.volume = 0.35;
+    sparkle.seekTo(0).catch(() => {});
+    sparkle.play();
+  } catch {
+    // The lock never waits on a sound.
+  }
+}
+
+function personFrom(profile: Profile, partner: Profile | null, couple: Couple | null): LockPerson {
+  return {
+    id: profile.id,
+    name: profile.name,
+    animal: profile.animal ?? null,
+    birthday: profile.birthday ?? null,
+    partnerName: partner?.name ?? null,
+    partnerBirthday: partner?.birthday ?? null,
+    togetherSince: couple?.together_since ?? null,
+  };
 }
 
 /* Turning the lock on, changing the PIN, turning it off ------------------- */
@@ -349,8 +489,8 @@ export function PinSetup({ task, onClose }: { task: PinTask | null; onClose: () 
  * background a plain cover hides your chats from the recent apps view.
  */
 export function AppLock({ children }: { children: ReactNode }) {
-  const background = useLockBackground();
-  const { session } = useSession();
+  const background = lockShades(useColors()).middle;
+  const { session, profile, partner, couple } = useSession();
   const userId = session?.user.id;
   const [settings, setSettings] = useState<LockSettings | null>(null);
   const [locked, setLocked] = useState(true);
@@ -367,6 +507,11 @@ export function AppLock({ children }: { children: ReactNode }) {
       if (!s.on) setLocked(false);
     });
   }, [userId]);
+
+  // Kept on this phone, so the lock screen can greet you by name (and on the right days) at once.
+  useEffect(() => {
+    if (profile) rememberPerson(personFrom(profile, partner, couple));
+  }, [profile, partner, couple]);
 
   const on = !!settings?.on;
   const after = settings?.after ?? 0;
@@ -420,8 +565,3 @@ export function AppLock({ children }: { children: ReactNode }) {
     </LockContext.Provider>
   );
 }
-
-const styles = StyleSheet.create({
-  key: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
-});
-
