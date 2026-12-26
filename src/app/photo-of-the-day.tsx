@@ -5,9 +5,11 @@ import { Animated, KeyboardAvoidingView, Pressable, ScrollView, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemeBackdrop } from '@/components/backdrop';
+import { Scratch } from '@/components/chat-fun';
 import { FloatingHearts } from '@/components/floating-hearts';
 import { BackHeader } from '@/components/game-ui';
 import { HeartShape, useReducedMotion } from '@/components/hero';
+import { GuardedPhoto, LatePhotoSheet } from '@/components/late-photo';
 import { Photo } from '@/components/photo';
 import { PhotoViewer, type ViewerPhoto } from '@/components/photo-viewer';
 import { Avatar, Button, ErrorText, Field, Glyph, Row, T } from '@/components/ui';
@@ -176,6 +178,9 @@ export default function PhotoOfTheDay() {
   // Likes you've just tapped, shown straight away while they save. Keyed by day.
   const [myLikes, setMyLikes] = useState<Map<string, boolean>>(new Map());
   const [burst, setBurst] = useState(0);
+  // The day you're adding a late photo for, and the day whose photo you've just unlocked and not scratched open yet.
+  const [lateDay, setLateDay] = useState<string | null>(null);
+  const [unlocked, setUnlocked] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; start: number } | null>(null);
 
   useFocusEffect(
@@ -214,6 +219,15 @@ export default function PhotoOfTheDay() {
       setError(friendlyError(e));
     }
     setBusy(false);
+  }
+
+  /** Adds your photo to a day you missed, which unlocks your partner's. */
+  async function shareLate(day: string, photo: PickedPhoto, words: string) {
+    const path = await uploadPhoto(couple.id, photo);
+    await saveDailyPhoto(couple.id, userId, path, words, day);
+    setUnlocked(day);
+    setLateDay(null);
+    await reload();
   }
 
   /** Whether you've liked your partner's photo for a day. */
@@ -345,7 +359,18 @@ export default function PhotoOfTheDay() {
                   { who: partner.name, p: d.partner, mine: false, liked: likedTheirs(d.day, d.partner), canLike: !!d.mine && !!d.partner?.photo_path },
                 ].map(({ who, p, mine, liked, canLike }) => (
                   <View key={who + String(mine)} style={{ flex: 1, gap: 4 }}>
-                    {p?.photo_path ? (
+                    {!mine && p?.photo_path && unlocked === d.day ? (
+                      <View style={{ borderRadius: radius.md, overflow: 'hidden' }}>
+                        <Scratch
+                          label={`${who}'s photo, unlocked`}
+                          onReveal={() => {
+                            setUnlocked(null);
+                            setBurst((n) => n + 1);
+                          }}>
+                          <Photo path={p.photo_path} label={`${who}'s photo`} style={{ aspectRatio: 1 }} />
+                        </Scratch>
+                      </View>
+                    ) : p?.photo_path ? (
                       <View>
                         <TappablePhoto
                           path={p.photo_path}
@@ -368,10 +393,12 @@ export default function PhotoOfTheDay() {
                           </View>
                         ) : null}
                       </View>
+                    ) : p ? (
+                      <GuardedPhoto name={who} animal={partner.animal} day={d.day} onPay={() => setLateDay(d.day)} />
                     ) : (
                       <View style={{ aspectRatio: 1, borderRadius: radius.md, backgroundColor: c.surface2, alignItems: 'center', justifyContent: 'center', padding: space.sm }}>
                         <T variant="fine" style={{ textAlign: 'center' }}>
-                          {p ? 'Hidden, because you skipped this one' : 'No photo'}
+                          No photo
                         </T>
                       </View>
                     )}
@@ -379,7 +406,7 @@ export default function PhotoOfTheDay() {
                       <T variant="fine" style={{ fontWeight: '700' }} color={c.ink}>
                         {who}
                       </T>
-                      {p?.caption ? `  ${p.caption}` : ''}
+                      {p?.caption && (mine || unlocked !== d.day) ? `  ${p.caption}` : ''}
                     </T>
                   </View>
                 ))}
@@ -388,6 +415,7 @@ export default function PhotoOfTheDay() {
           ))}
         </ScrollView>
       </KeyboardAvoidingView>
+      <LatePhotoSheet day={lateDay} name={partner.name} animal={partner.animal} onClose={() => setLateDay(null)} onShare={shareLate} />
       <FloatingHearts burst={burst} />
       <PhotoViewer photos={viewer?.photos ?? []} start={viewer ? viewer.start : null} onClose={() => setViewer(null)} />
     </SafeAreaView>
