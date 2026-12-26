@@ -60,6 +60,7 @@ const TABLES: { table: string; order: string[]; couple?: false }[] = [
   { table: 'milestones', order: ['happened_on', 'id'] },
   { table: 'moods', order: ['day', 'user_id'] },
   { table: 'nudges', order: ['id'] },
+  { table: 'lock_notes', order: ['from_user'] },
   { table: 'home_safe', order: ['id'] },
   { table: 'challenge_done', order: ['week', 'user_id'] },
   { table: 'bucket_items', order: ['created_at', 'id'] },

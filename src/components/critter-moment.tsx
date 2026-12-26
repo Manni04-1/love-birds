@@ -51,7 +51,7 @@ function Pop({ moment, onDone }: { moment: Moment; onDone: () => void }) {
   const theirs = ctx?.partner.animal;
   const sulk = moment.kind === 'skip';
   // The animal that's right for the moment when one of you is it, otherwise your partner's.
-  const star = moment.kind === 'milestone' ? null : mine === STAR[moment.kind] || theirs === STAR[moment.kind] ? STAR[moment.kind] : theirs;
+  const star = moment.by ? moment.by : moment.kind === 'milestone' ? null : mine === STAR[moment.kind] || theirs === STAR[moment.kind] ? STAR[moment.kind] : theirs;
   const jump = sulk
     ? { transform: [{ rotate: hop.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '5deg'] }) }] }
     : { transform: [{ translateY: hop.interpolate({ inputRange: [0, 1], outputRange: [0, -16] }) }] };
@@ -94,6 +94,11 @@ function Pop({ moment, onDone }: { moment: Moment; onDone: () => void }) {
             <CritterArt animal={star} size={SIZE} fallback="🦜" />
           )}
         </Animated.View>
+        {moment.by ? (
+          <View style={{ position: 'absolute', right: -space.sm, bottom: -space.sm, zIndex: 2, transform: [{ rotate: '8deg' }] }}>
+            <StickerFace animal={moment.by === 'panda' ? 'kangaroo' : 'panda'} mood="sad" size={44} />
+          </View>
+        ) : null}
         <View
           style={{
             flexShrink: 1,
