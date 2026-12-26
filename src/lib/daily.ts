@@ -146,10 +146,11 @@ export function useCheckins(userId: string | undefined, pastDays = 0) {
   return { today: days?.[0] ?? null, past: days?.slice(1) ?? [], loaded: days !== null, reload: load };
 }
 
-export async function saveCheckin(coupleId: string, rose: string, thorn: string, bud: string) {
+/** Shares your rose, thorn and bud for a day: today unless you say otherwise. */
+export async function saveCheckin(coupleId: string, rose: string, thorn: string, bud: string, day = todayISO()) {
   const { error } = await supabase.from('checkins').insert({
     couple_id: coupleId,
-    day: todayISO(),
+    day,
     rose: rose.trim(),
     thorn: thorn.trim() || null,
     bud: bud.trim() || null,
