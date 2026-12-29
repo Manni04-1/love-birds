@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useSyncExternalStore } from 'react';
 
 import type { Speaker, Tone } from '@/content/lock-lines';
+import { pickScript, type Script, type When } from '@/content/lock-scenes';
 
 import { daysBetween, greeting, parseISODate, toISODate } from './dates';
 import { specialDays, type SpecialDay } from './special-days';
@@ -18,14 +19,17 @@ export type LockLook = {
   noteFirst: boolean;
   /** A soft sparkle when the PIN is right. */
   sound: boolean;
+  /** Panda and Kangaroo play a tiny scene when it opens, instead of saying one line. */
+  scenes: boolean;
 };
 
-export const DEFAULT_LOOK: LockLook = { callMe: '', welcome: '', tone: 'cute', greeter: 'both', noteFirst: false, sound: false };
+export const DEFAULT_LOOK: LockLook = { callMe: '', welcome: '', tone: 'cute', greeter: 'both', noteFirst: false, sound: false, scenes: true };
 
 const LOOK = 'lock.look';
 const VISITS = 'lock.visits';
 const PERSON = 'lock.person';
 const SAID = 'lock.said';
+const PLAYED = 'lock.scenes';
 
 async function readJson<X>(key: string): Promise<X | null> {
   try {
@@ -96,12 +100,12 @@ export async function loadPerson(userId: string | undefined): Promise<LockPerson
 export async function forgetLook() {
   look = DEFAULT_LOOK;
   tell();
-  await AsyncStorage.multiRemove([LOOK, VISITS, PERSON, SAID]).catch(() => {});
+  await AsyncStorage.multiRemove([LOOK, VISITS, PERSON, SAID, PLAYED]).catch(() => {});
 }
 
 /* Visits -------------------------------------------------------------------- */
 
-export type Visits = { count: number; /** The last day you unlocked it, YYYY-MM-DD. */ day: string | null };
+export type Visits = { count: number; /** The last day you unlocked it, YYYY-MM-DD. */ day: string | null; /** When that was, in milliseconds. */ at?: number };
 
 export const loadVisits = async (): Promise<Visits> => (await readJson<Visits>(VISITS)) ?? { count: 0, day: null };
 
@@ -110,7 +114,7 @@ export async function countVisit(now = new Date()): Promise<{ count: number; fir
   const before = await loadVisits();
   const day = toISODate(now);
   const count = before.count + 1;
-  await writeJson(VISITS, { count, day });
+  await writeJson(VISITS, { count, day, at: now.getTime() });
   return { count, first: before.day !== day };
 }
 
@@ -120,6 +124,35 @@ export async function rememberSaid(text: string) {
   const said = (await loadSaid()).filter((t) => t !== text);
   await writeJson(SAID, [...said, text].slice(-6));
 }
+
+/* The opening scene ------------------------------------------------------------ */
+
+/** Back within this long counts as "back already". */
+const AGAIN_MS = 10 * 60_000;
+
+export const loadPlayed = () => readJson<string[]>(PLAYED);
+
+/** What fits this moment: the time of day, how long you've been gone, and big days. */
+export function whenNow(now: Date, visits: Visits, festive: Festive): When[] {
+  const hour = now.getHours();
+  const when: When[] = [];
+  if (festive) when.push(festive);
+  const away = visits.day ? daysBetween(parseISODate(visits.day), parseISODate(toISODate(now))) : 0;
+  const gone = visits.at ? now.getTime() - visits.at : Infinity;
+  if (away >= 2) when.push('away');
+  else if (gone >= 0 && gone < AGAIN_MS) when.push('again');
+  if (hour >= 4 && hour < 11) when.push('morning');
+  if (hour < 4 || hour >= 21) when.push('night');
+  return when;
+}
+
+/** Picks the scene to open with, or null when you've asked for one animal, no scenes or no chatter. */
+export function sceneFor({ now, look: l, visits, festive, played, roll }: { now: Date; look: LockLook; visits: Visits; festive: Festive; played: string[] | null; roll: number }): Script | null {
+  if (!l.scenes || l.tone === 'minimal' || l.greeter !== 'both') return null;
+  return pickScript({ when: whenNow(now, visits, festive), tone: l.tone, played, roll });
+}
+
+export const rememberPlayed = (played: string[] | null, id: string) => writeJson(PLAYED, [...(played ?? []).filter((x) => x !== id), id].slice(-4));
 
 /* The greeting --------------------------------------------------------------- */
 
@@ -162,7 +195,7 @@ export function greetingFor({ now, person, look: l, visits, roll }: { now: Date;
   if (away >= 3) return 'Well, well, someone finally showed up!';
 
   const night = hour < 4 || hour >= 21;
-  const pool = [`${plain} ${hour >= 17 || hour < 4 ? '🌙' : hour < 12 ? '☀️' : '🌿'}`, 'Your little world missed you ❤️'];
+  const pool = [`${plain} ${hour >= 17 || hour < 4 ? '🌙' : hour < 12 ? '☀️' : '🌿'}`, 'Your little world missed you ❤️', 'Welcome back, lovebirds! ❤️'];
   if (visits.day !== today) pool.push('Look who\'s back! ❤️');
   if (hour >= 4 && hour < 11) pool.push('Good morning, sleepyhead ☀️');
   if (night) pool.push('Up late? So are we 🌙');
@@ -174,4 +207,12 @@ export function greetingFor({ now, person, look: l, visits, roll }: { now: Date;
   if (days > 0) pool.push(`${days.toLocaleString('en-GB')} days and counting!`);
   // The emoji stays with the word before it.
   return pool[Math.min(pool.length - 1, Math.floor(roll * pool.length))].replace(/ (?=[^ \w]+$)/, '\u00A0');
+}
+
+const UNDER = ['Two little hearts, one little world.', 'A little love is waiting inside.', 'Your little world missed you.'];
+
+/** The small line under the greeting, never saying the same thing twice. */
+export function underGreeting(greeting: string, roll: number): string {
+  const from = UNDER.filter((u) => !greeting.startsWith(u.slice(0, 17)));
+  return from[Math.min(from.length - 1, Math.floor(roll * from.length))];
 }

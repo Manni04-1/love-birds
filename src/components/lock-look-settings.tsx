@@ -70,6 +70,9 @@ export function LockLookSettings({ name, partnerName }: { name: string; partnerN
               <Chip key={g.greeter} label={g.label} selected={look.greeter === g.greeter} onPress={() => saveLook({ greeter: g.greeter })} />
             ))}
           </Row>
+          {look.greeter === 'both' && (
+            <Choice title="Little opening scenes" note="They play a tiny scene when the lock screen opens. You never have to wait for it. Off, one of them just says hello." value={look.scenes} onChange={(scenes) => saveLook({ scenes })} />
+          )}
           <Choice title="A soft sparkle when it opens" note="A quiet sound when your PIN is right." value={look.sound} onChange={(sound) => saveLook({ sound })} />
         </>
       )}

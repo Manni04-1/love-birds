@@ -6,11 +6,12 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ThemeBackdrop } from '@/components/backdrop';
 import { FloatingHearts } from '@/components/floating-hearts';
 import { useReducedMotion } from '@/components/hero';
-import { BeatingHeart, Bubble, Characters, LockBackdrop, lockShades, Speech, type Mood } from '@/components/lock-scene';
+import { BeatingHeart, Bubble, Characters, LockBackdrop, lockShades, Speech, type Mood, type Stage } from '@/components/lock-scene';
 import { LoveBirdsMark } from '@/components/mark';
 import { PadKey, PinPad } from '@/components/pin-pad';
 import { Glyph, Row, T } from '@/components/ui';
-import { DANCING, DECREES, KISS, LINES, linesFor, LOCKED_OUT, pickLine, RIGHT, WINK, WOKEN, WRONG, type Line, type Speaker } from '@/content/lock-lines';
+import { DANCING, DECREES, KISS, LINES, linesFor, LOCKED_OUT, NEARLY, pickLine, RIGHT, TYPING, WINK, WOKEN, WRONG, type Line, type Speaker } from '@/content/lock-lines';
+import { beatMs, type Script } from '@/content/lock-scenes';
 import { Alert } from '@/lib/alert';
 import { deviceWord, onComputer } from '@/lib/device';
 import {
@@ -19,6 +20,7 @@ import {
   clearLock,
   leftOnPurpose,
   lockedOutUntil,
+  PIN_LENGTH,
   readLock,
   setBiometrics,
   setPin,
@@ -31,11 +33,15 @@ import {
   greetingFor,
   loadLook,
   loadPerson,
+  loadPlayed,
   loadSaid,
   loadVisits,
   rememberPerson,
+  rememberPlayed,
   rememberSaid,
+  sceneFor,
   specialToday,
+  underGreeting,
   type LockLook,
   type LockPerson,
   type Visits,
@@ -69,11 +75,14 @@ export function useAppLock() {
 /* The lock screen -------------------------------------------------------- */
 
 /** How long the hearts and the jump get before the app opens. Tapping skips it. */
-const CHEER_MS = 650;
+const CHEER_MS = 750;
 /** Left alone this long, the animals nod off. */
 const SLEEPY_MS = 25_000;
 
-type Scene = { look: LockLook; person: LockPerson | null; visits: Visits; roll: number; at: Date };
+/** With no scene to play, they just wave. */
+const WAVING: Stage = { parts: { kangaroo: { pose: 'wave' }, panda: { pose: 'wave' } }, beat: 0, run: false, sofa: false, hearts: false };
+
+type Scene = { look: LockLook; person: LockPerson | null; visits: Visits; roll: number; at: Date; script: Script | null };
 
 function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: () => void }) {
   const c = useColors();
@@ -90,9 +99,11 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
   const [hearts, setHearts] = useState(0);
   const [nudged, setNudged] = useState<Record<Speaker, number>>({ panda: 0, kangaroo: 0 });
   const [touched, setTouched] = useState(0);
+  const [beat, setBeat] = useState(0);
   const [note, setNote] = useState<LockNote | null>(null);
   const [letIn, setLetIn] = useState(false);
   const taps = useRef({ n: 0, at: 0 });
+  const spoke = useRef(0);
   const opening = useRef<{ timer: ReturnType<typeof setTimeout>; open: () => void } | null>(null);
 
   // What this phone knows about you is enough to say hello before the server answers.
@@ -101,14 +112,27 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
   const chatty = !!look && look.tone !== 'minimal';
   const animal = person?.animal;
   const festive = festiveFor(scene ? specialToday(person, scene.at) : null);
+  const script = scene?.script ?? null;
+  const last = script ? script.beats.length - 1 : 0;
+  const playing = !!script && beat < last;
+  const now = script?.beats[beat];
+  const stage: Stage | null = !scene ? null : script && now ? { parts: now, beat, run: !!script.run, sofa: !!script.sofa, hearts: !!script.hearts } : WAVING;
   const greeting = scene ? greetingFor({ now: scene.at, person, look: scene.look, visits: scene.visits, roll: scene.roll }) : '';
 
   useEffect(() => {
     let active = true;
-    Promise.all([loadLook(), loadPerson(userId), loadVisits(), loadSaid()]).then(([l, p, visits, said]) => {
+    Promise.all([loadLook(), loadPerson(userId), loadVisits(), loadSaid(), loadPlayed()]).then(([l, p, visits, said, played]) => {
       if (!active) return;
-      setScene({ look: l, person: p, visits, roll: Math.random(), at: new Date() });
+      const at = new Date();
+      const script = sceneFor({ now: at, look: l, visits, festive: festiveFor(specialToday(p, at)), played, roll: Math.random() });
+      setScene({ look: l, person: p, visits, roll: Math.random(), at, script });
+      setBeat(0);
       if (l.tone === 'minimal') return;
+      if (script) {
+        setLine(script.beats[0].line);
+        rememberPlayed(played, script.id);
+        return;
+      }
       const first = pickLine(linesFor(LINES[l.tone], p?.animal, l.greeter), said);
       if (!first) return;
       setLine(first);
@@ -131,9 +155,22 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
     };
   }, [coupleId, userId]);
 
+  // The scene goes on to its next line by itself. The keypad never waits for it.
+  useEffect(() => {
+    if (!script || !playing || mood !== 'hello') return;
+    const t = setTimeout(
+      () => {
+        setBeat(beat + 1);
+        setLine(script.beats[beat + 1].line);
+      },
+      beatMs(script.beats[beat].line),
+    );
+    return () => clearTimeout(t);
+  }, [script, playing, beat, mood]);
+
   // Nobody touching anything: they fall asleep. After a wrong PIN they cheer up again on their own.
   useEffect(() => {
-    if (mood !== 'hello' && mood !== 'worried') return;
+    if (mood === 'asleep' || mood === 'happy') return;
     const t = setTimeout(() => setMood(mood === 'worried' ? 'hello' : 'asleep'), mood === 'worried' ? 3200 : SLEEPY_MS);
     return () => clearTimeout(t);
   }, [mood, touched]);
@@ -151,12 +188,41 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
     if (next) setLine(next);
   }
 
+  /** Straight to the end of the opening scene. */
+  function skipScene() {
+    if (!script || !playing) return;
+    setBeat(last);
+    if (mood === 'hello') setLine(script.beats[last].line);
+  }
+
   function touch() {
     setTouched((n) => n + 1);
+    skipScene();
     if (mood === 'asleep') {
       setMood('hello');
       say(WOKEN);
     } else if (mood === 'worried') setMood('hello');
+  }
+
+  /** The panda can hardly watch, and the kangaroo cheers you on. */
+  function typing(digits: number) {
+    touch();
+    if (!chatty) return;
+    if (!digits) return setMood('hello');
+    if (digits >= PIN_LENGTH) return;
+    const waking = mood === 'asleep';
+    setMood('typing');
+    // Someone typing fast gets one remark, not a flicker of them.
+    const quiet = Date.now() - spoke.current > 700;
+    if (digits === 1 && !waking && quiet) {
+      spoke.current = Date.now();
+      say(TYPING);
+    } else if (digits === PIN_LENGTH - 1) {
+      setNudged((n) => ({ ...n, kangaroo: n.kangaroo + 1 }));
+      if (!quiet) return;
+      spoke.current = Date.now();
+      say(NEARLY);
+    }
   }
 
   function dance() {
@@ -258,16 +324,17 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
 
   // Everything fits on one screen: the keys and the animals shrink on a short one.
   const room = height - insets.top - insets.bottom;
-  const short = room < 760;
+  const short = room < 800;
   const noteFirst = !!note && !!look?.noteFirst;
   const keySize = Math.max(50, Math.min(76, Math.round(room * (short ? 0.084 : 0.09)), Math.floor((width - 72) / 3.6)));
   // The animals get whatever the words and the keys leave.
-  const rest = keySize * 4.45 + (short ? 310 : 375) + (noteFirst ? 44 : 0) + (festive ? 28 : 0);
+  const rest = keySize * 4.45 + (short ? 310 : 395) + (noteFirst ? 44 : 0) + (festive ? 28 : 0) + (width < 350 ? 30 : 0);
   const size = Math.max(64, Math.min(132, Math.round(room - rest)));
 
   return (
     <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => BackHandler.exitApp()}>
-      <View style={{ flex: 1, backgroundColor: lockShades(c).middle }}>
+      {/* A tap anywhere ends the opening scene. Taps on keys do too, and still count. */}
+      <View onTouchStart={skipScene} onPointerDown={skipScene} style={{ flex: 1, backgroundColor: lockShades(c).middle }}>
         <LockBackdrop festive={festive} />
         <ScrollView
           bounces={false}
@@ -300,16 +367,21 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
               <T variant="title" color="#FFFFFF" maxFontSizeMultiplier={1.15} style={{ textAlign: 'center', fontSize: 24, lineHeight: 30, maxWidth: 420 }}>
                 {greeting}
               </T>
+              {scene && chatty && !short ? (
+                <T variant="small" color="rgba(255,255,255,0.88)" maxFontSizeMultiplier={1.15} style={{ textAlign: 'center' }}>
+                  {underGreeting(greeting, scene.roll)}
+                </T>
+              ) : null}
             </Pressable>
             {/* Someone is always saying something here, so there's always room for two lines. */}
             <View style={{ minHeight: chatty || note ? 56 : 0, justifyContent: 'flex-end', marginTop: space.xs }}>
-              {note && mood !== 'happy' && mood !== 'worried' ? (
+              {note && !playing && mood !== 'happy' && mood !== 'worried' ? (
                 <NoteOnTheDoor note={note} from={partner?.name ?? person?.partnerName ?? 'your love'} open={noteFirst} width={Math.min(width - 48, 360)} />
               ) : line ? (
                 <Speech key={line.text} line={line} width={Math.min(width - 48, 320)} />
               ) : null}
             </View>
-            <Characters size={size} mood={mood} cheer={cheer} variant={scene?.visits.count ?? 0} nudged={nudged} onTap={tapAnimal} onHold={holdAnimal} />
+            <Characters size={size} mood={mood} stage={stage} hug={letIn} cheer={cheer} variant={scene?.visits.count ?? 0} nudged={nudged} onTap={tapAnimal} onHold={holdAnimal} />
           </View>
           {/* Held to the bottom together, so the keys never move under your thumb. */}
           <View style={{ width: '100%', gap: short ? space.sm : space.xl }}>
@@ -317,7 +389,7 @@ function LockScreen({ settings, onUnlock }: { settings: LockSettings; onUnlock: 
               light
               title={settings.biometrics ? 'Use your fingerprint or enter your PIN' : 'Enter your PIN'}
               onDone={submit}
-              onTouch={touch}
+              onTouch={typing}
               waitUntil={waitUntil}
               keySize={keySize}
               extra={settings.biometrics ? <PadKey light special label="Use fingerprint" icon="fingerprint" size={keySize} onPress={tryBiometrics} /> : null}
