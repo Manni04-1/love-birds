@@ -141,8 +141,8 @@ export function PinPad({
   /** White text and keys, for the lock screen's coloured background. */
   light?: boolean;
   keySize?: number;
-  /** Called with every key, so the animals know you're there. */
-  onTouch?: () => void;
+  /** Called with every key and how many digits are in, so the animals know you're there. */
+  onTouch?: (digits: number) => void;
 }) {
   const c = useColors();
   const bright = useLockGlow();
@@ -157,10 +157,10 @@ export function PinPad({
 
   async function press(key: string) {
     if (busy || wait > 0) return;
-    onTouch?.();
     buzz(8);
-    if (key === 'del') return setDigits((d) => d.slice(0, -1));
-    const next = digits + key;
+    const next = key === 'del' ? digits.slice(0, -1) : digits + key;
+    onTouch?.(next.length);
+    if (key === 'del') return setDigits(next);
     setError('');
     setDigits(next);
     if (next.length < PIN_LENGTH) return;

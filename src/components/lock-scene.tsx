@@ -4,9 +4,11 @@ import { Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View } fr
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { Fireflies, HEART_PATH, HeartShape, usePulse, useReducedMotion } from '@/components/hero';
+import { Blush, Facepalm, Held, LittleHearts, Sofa } from '@/components/lock-props';
 import { useLockGlow } from '@/components/pin-pad';
 import { T } from '@/components/ui';
 import type { Line, Speaker } from '@/content/lock-lines';
+import type { Act, Part } from '@/content/lock-scenes';
 import type { Festive } from '@/lib/lock-look';
 import { isDark, mix, radius, space, useColors, type Colors } from '@/lib/theme';
 
@@ -99,24 +101,25 @@ export function LockBackdrop({ festive }: { festive: Festive }) {
 
 /* Panda and Kangaroo ------------------------------------------------------- */
 
-export type Mood = 'hello' | 'happy' | 'worried' | 'asleep';
+/** hello is whatever the opening scene has them doing. */
+export type Mood = 'hello' | 'typing' | 'happy' | 'worried' | 'asleep';
 
 /**
  * wide is how big the picture is, for a stage 1 tall. show is how much of it sits above the hill:
- * the worried drawings hold an IOU sign, so only their heads show. mask is where the sleep mask goes.
+ * the worried drawings hold a sign, so only their heads show when a PIN is wrong. mask is where the sleep mask goes.
  */
 const CAST = {
   kangaroo: {
     hello: require('@/assets/images/animals/kangaroo-portrait.png'),
     happy: require('@/assets/images/animals/kangaroo-happy.png'),
-    worried: { source: require('@/assets/images/animals/kangaroo-sad.png'), wide: 1.5, show: 0.44 },
+    worried: { source: require('@/assets/images/animals/kangaroo-waiting.png'), wide: 1.5, show: 0.44 },
     mask: { x: 0.5, y: 0.435, w: 0.4, turn: 4 },
     name: 'Kangaroo',
   },
   panda: {
     hello: require('@/assets/images/animals/panda-portrait.png'),
     happy: require('@/assets/images/animals/panda-happy.png'),
-    worried: { source: require('@/assets/images/animals/panda-sad.png'), wide: 1.3, show: 0.57 },
+    worried: { source: require('@/assets/images/animals/panda-waiting.png'), wide: 1.3, show: 0.57 },
     mask: { x: 0.6, y: 0.48, w: 0.46, turn: -20 },
     name: 'Panda',
   },
@@ -154,35 +157,54 @@ const JUMPS = [
 ];
 const BEATS = [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1];
 
-function Character({ who, size, mood, cheer, variant, small, onPress, onLongPress }: { who: Speaker; size: number; mood: Mood; cheer: number; variant: number; small: number; onPress: () => void; onLongPress: () => void }) {
+/** Turns of the head, played one after the other. */
+const NODS: Record<Exclude<Act, 'hop'>, { to: number[]; each: number }> = {
+  lean: { to: [1.8, 1.4, 1.8, 0], each: 260 },
+  giggle: { to: [0.7, -0.7, 0.7, -0.7, 0.7, -0.7, 0], each: 105 },
+  yawn: { to: [-1.6, -1.8, 0], each: 480 },
+};
+
+function Character({ who, size, mood, part, beat, run, hug, cheer, variant, small, onPress, onLongPress }: { who: Speaker; size: number; mood: Mood; part: Part; beat: number; run: boolean; hug: boolean; cheer: number; variant: number; small: number; onPress: () => void; onLongPress: () => void }) {
   const reduced = useReducedMotion();
   const cast = CAST[who];
   const [enter] = useState(() => new Animated.Value(0));
   const [jump] = useState(() => new Animated.Value(0));
+  const [hop] = useState(() => new Animated.Value(0));
   const [nod] = useState(() => new Animated.Value(0));
+  const [close] = useState(() => new Animated.Value(0));
   const breathe = usePulse(mood === 'asleep' ? 4200 : 2800, who === 'panda' ? 500 : 0, reduced);
+  const inward = who === 'kangaroo' ? 1 : -1;
 
-  // Pops up from behind the hill, then rocks from side to side: a wave.
+  // Pops up from behind the hill, or comes running in from the side.
   useEffect(() => {
     if (reduced) {
       enter.setValue(1);
       return;
     }
-    const anim = Animated.sequence([
-      Animated.delay(who === 'panda' ? 180 : 320),
-      Animated.spring(enter, { toValue: 1, friction: 6, tension: 60, useNativeDriver: true }),
-    ]);
-    const wave = Animated.sequence([
-      Animated.delay(700),
-      ...[1, -1, 1, -1, 0].map((x) => Animated.timing(nod, { toValue: x, duration: 170, easing: Easing.inOut(Easing.quad), useNativeDriver: true })),
-    ]);
+    const anim = run
+      ? Animated.timing(enter, { toValue: 1, duration: 620, easing: Easing.out(Easing.cubic), useNativeDriver: true })
+      : Animated.sequence([Animated.delay(who === 'panda' ? 60 : 160), Animated.spring(enter, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true })]);
     anim.start();
-    wave.start();
+    return () => anim.stop();
+  }, [enter, reduced, run, who]);
+
+  // What it does as each line of the scene is said.
+  const act = part.act;
+  useEffect(() => {
+    if (!act || reduced) return;
+    const ease = Easing.inOut(Easing.quad);
+    const wait = beat ? 0 : 420;
+    const anim =
+      act === 'hop'
+        ? Animated.sequence([Animated.delay(wait), Animated.timing(hop, { toValue: 1, duration: 760, easing: Easing.linear, useNativeDriver: true }), Animated.timing(hop, { toValue: 0, duration: 0, useNativeDriver: true })])
+        : Animated.sequence([Animated.delay(wait), ...NODS[act].to.map((x) => Animated.timing(nod, { toValue: x * (act === 'lean' ? inward : 1), duration: NODS[act].each, easing: ease, useNativeDriver: true }))]);
+    anim.start();
     return () => {
       anim.stop();
-      wave.stop();
+      // Ended early by a tap: back to standing straight.
+      Animated.timing(act === 'hop' ? hop : nod, { toValue: 0, duration: 120, useNativeDriver: true }).start();
     };
-  }, [enter, nod, reduced, who]);
+  }, [act, beat, hop, inward, nod, reduced]);
 
   useEffect(() => {
     if (!cheer || reduced) return;
@@ -192,6 +214,14 @@ function Character({ who, size, mood, cheer, variant, small, onPress, onLongPres
     return () => anim.stop();
   }, [cheer, jump, reduced]);
 
+  // Into each other's arms, once you're in.
+  useEffect(() => {
+    if (!hug || reduced) return;
+    const anim = Animated.spring(close, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [hug, close, reduced]);
+
   // Holding one makes it nod.
   useEffect(() => {
     if (!small || reduced) return;
@@ -200,38 +230,52 @@ function Character({ who, size, mood, cheer, variant, small, onPress, onLongPres
     return () => anim.stop();
   }, [small, nod, reduced]);
 
-  const { y, turn } = JUMPS[variant % JUMPS.length];
-  const worried = cast.worried;
-  const wide = worried.wide * size;
+  // Hugging, they both just bounce: a spin would let go.
+  const { y, turn } = JUMPS[hug ? 0 : variant % JUMPS.length];
+  const waiting = cast.worried;
+  const wide = waiting.wide * size;
   const asleep = mood === 'asleep';
+  const worried = mood === 'worried';
+  const scene = mood === 'hello';
+  const pose = scene ? part.pose : mood === 'happy' || (mood === 'typing' && who === 'panda') ? 'joy' : 'wave';
+  const free = mood === 'happy' || (scene && (act === 'hop' || (run && beat === 0)));
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole="image" accessibilityLabel={cast.name} style={{ width: size, height: size, marginHorizontal: -size * 0.04, zIndex: mood === 'happy' ? 3 : 1 }}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole="image" accessibilityLabel={cast.name} style={{ width: size, height: size, marginHorizontal: -size * 0.04, zIndex: mood === 'happy' ? (hug && who === 'kangaroo' ? 4 : 3) : 1 }}>
       {/* While they jump, nothing is cut off. Otherwise the hill hides whatever is below it. */}
-      <View style={{ width: size, height: size, overflow: mood === 'happy' ? 'visible' : 'hidden' }}>
+      <View style={{ width: size, height: size, overflow: free ? 'visible' : 'hidden' }}>
         <Animated.View
           style={{
             width: size,
             height: size,
             transformOrigin: '50% 100%',
             transform: [
-              { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [size, 0] }) },
+              run ? { translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [-size * 3, 0] }) } : { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [size, 0] }) },
+              { translateX: close.interpolate({ inputRange: [0, 1], outputRange: [0, inward * size * 0.12] }) },
+              { rotate: close.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${inward * 7}deg`] }) },
               { translateY: asleep ? size * 0.1 : 0 },
               { rotate: asleep ? (who === 'panda' ? '-9deg' : '9deg') : '0deg' },
               { rotate: nod.interpolate({ inputRange: [-2, 2], outputRange: ['-9deg', '9deg'] }) },
               { scaleY: breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) },
+              { translateY: hop.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, -size * 0.16, 0, -size * 0.08, 0] }) },
             ],
           }}>
           <Animated.View style={{ width: size, height: size, transform: [{ translateY: jump.interpolate({ inputRange: BEATS, outputRange: y }) }, { rotate: jump.interpolate({ inputRange: BEATS, outputRange: turn }) }] }}>
-            {/* All three stay loaded, so changing mood never flashes. */}
-            <Image source={cast.hello} style={{ position: 'absolute', width: size, height: size, opacity: mood === 'hello' || asleep ? 1 : 0 }} contentFit="contain" />
-            <Image source={cast.happy} style={{ position: 'absolute', width: size, height: size, opacity: mood === 'happy' ? 1 : 0 }} contentFit="contain" />
-            <Image source={worried.source} style={{ position: 'absolute', width: wide, height: wide, left: (size - wide) / 2, top: size - wide * worried.show, opacity: mood === 'worried' ? 1 : 0 }} contentFit="contain" />
+            {/* All of them stay loaded, so changing mood never flashes. */}
+            <Image source={cast.hello} style={{ position: 'absolute', width: size, height: size, opacity: !worried && pose === 'wave' ? 1 : 0 }} contentFit="contain" />
+            <Image source={cast.happy} style={{ position: 'absolute', width: size, height: size, opacity: !worried && pose === 'joy' ? 1 : 0 }} contentFit="contain" />
+            <Image source={waiting.source} style={{ position: 'absolute', width: size, height: size, opacity: !worried && pose === 'wait' ? 1 : 0 }} contentFit="contain" />
+            <View style={{ position: 'absolute', width: wide, height: wide, left: (size - wide) / 2, top: size - wide * waiting.show, opacity: worried ? 1 : 0 }}>
+              <Image source={waiting.source} style={{ width: wide, height: wide }} contentFit="contain" />
+              {worried && who === 'panda' ? <Facepalm size={wide} /> : null}
+            </View>
+            {scene && part.prop ? <Held who={who} prop={part.prop} size={size} /> : null}
+            {mood === 'typing' && who === 'panda' ? <Blush size={size} /> : null}
             {asleep ? <SleepMask size={size} who={who} /> : null}
           </Animated.View>
         </Animated.View>
       </View>
       {asleep ? <Zs delay={who === 'panda' ? 900 : 0} reduced={reduced} /> : null}
-      {mood === 'worried' ? (
+      {worried && who === 'kangaroo' ? (
         <T maxFontSizeMultiplier={1} color="#FFFFFF" style={{ position: 'absolute', right: size * 0.04, top: 0, fontSize: 26, lineHeight: 30, fontWeight: '800', transform: [{ rotate: '14deg' }] }}>
           ?
         </T>
@@ -240,19 +284,33 @@ function Character({ who, size, mood, cheer, variant, small, onPress, onLongPres
   );
 }
 
-/** The two of them, side by side behind a little hill. */
-export function Characters({ size, mood, cheer, variant, nudged, onTap, onHold }: { size: number; mood: Mood; cheer: number; variant: number; nudged: Record<Speaker, number>; onTap: (who: Speaker) => void; onHold: (who: Speaker) => void }) {
+/** What the opening scene has them doing right now. */
+export type Stage = { parts: Record<Speaker, Part>; beat: number; run: boolean; sofa: boolean; hearts: boolean };
+
+/** The two of them, side by side behind a little hill. Until the stage is known, only the hill is there. */
+export function Characters({ size, mood, stage, hug, cheer, variant, nudged, onTap, onHold }: { size: number; mood: Mood; stage: Stage | null; hug: boolean; cheer: number; variant: number; nudged: Record<Speaker, number>; onTap: (who: Speaker) => void; onHold: (who: Speaker) => void }) {
   const c = useColors();
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const s = lockShades(c);
   const w = size * 2.5;
-  const grass = mix(s.low, useLockGlow(), 0.45);
+  const glow = useLockGlow();
+  const grass = mix(s.low, glow, 0.45);
+  const tint = mix(s.middle, glow, 0.38);
   return (
     <View style={{ width: w, alignItems: 'center' }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
-        {(['kangaroo', 'panda'] as const).map((who) => (
-          <Character key={who} who={who} size={size} mood={mood} cheer={cheer} variant={variant} small={nudged[who]} onPress={() => onTap(who)} onLongPress={() => onHold(who)} />
-        ))}
+      <View style={{ width: w, height: size, flexDirection: 'row', justifyContent: 'center' }}>
+        {stage?.sofa ? <Sofa size={size} tint={tint} /> : null}
+        {stage
+          ? (['kangaroo', 'panda'] as const).map((who) => (
+              <Character key={who} who={who} size={size} mood={mood} part={stage.parts[who]} beat={stage.beat} run={stage.run && who === 'kangaroo'} hug={hug} cheer={cheer} variant={variant} small={nudged[who]} onPress={() => onTap(who)} onLongPress={() => onHold(who)} />
+            ))
+          : null}
+        {stage?.sofa ? (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: size * 0.16, zIndex: 2 }}>
+            <Sofa size={size} tint={tint} front />
+          </View>
+        ) : null}
+        {stage?.hearts && mood === 'hello' ? <LittleHearts key={stage.beat ? 'later' : 'first'} size={size} /> : null}
       </View>
       <View pointerEvents="none" style={{ marginTop: -9, zIndex: 2 }}>
         <Svg width={w} height={18} viewBox="0 0 250 18" preserveAspectRatio="none">

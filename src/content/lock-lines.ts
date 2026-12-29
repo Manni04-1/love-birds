@@ -57,7 +57,11 @@ export const LINES: Record<Exclude<Tone, 'minimal'>, Line[]> = {
   ],
 };
 
+/** The first digit, and the last one but one. */
+export const TYPING: Line[] = [p('Ooooh, it’s happening!'), p('Eek! Here we go!'), k('Ooh, somebody knows the secret.')];
+export const NEARLY: Line[] = [k('Almost there, superstar!'), k('One more! One more!'), p('So close, I can feel it!')];
 export const WRONG: Line[] = [
+  p('Hmm… that’s not our secret code!'),
   p('Hmm? That doesn’t look right…'),
   p('Oh no. My paws are sweating. Try again?'),
   k('Bold guess. Wrong, but bold.'),
@@ -65,7 +69,7 @@ export const WRONG: Line[] = [
 ];
 export const LOCKED_OUT: Line[] = [p('Let’s all take a deep breath together.'), k('Time out. I’ll hum something while we wait.')];
 export const WOKEN: Line[] = [p('I wasn’t asleep! I was resting my eyes.'), k('Huh? What? I was guarding the door.')];
-export const RIGHT: Line[] = [p('It’s you!'), k('Told you it was them.'), p('Yay, come in!'), k('In you hop.')];
+export const RIGHT: Line[] = [k('LET’S GOOO! ❤️'), p('It’s you!'), k('Told you it was them.'), p('Yay, come in!'), k('In you hop.')];
 export const DANCING: Line[] = [k('You found our dance! Nobody was meant to see that.'), p('Five taps! Now we have to dance.')];
 export const KISS: Line = p('Mwah! 💋');
 export const WINK: Line = k('😉 That one’s just for you.');
